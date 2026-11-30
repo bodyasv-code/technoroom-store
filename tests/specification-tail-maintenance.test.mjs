@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {specificationRepairSql} from '../scripts/specification-duplicate-tail-maintenance.mjs';
+import {readFile} from 'node:fs/promises';
 const plans=[1,2,3].map(id=>({id,sku:'SKU-'+id,brand:'Test',name:"Пристрій '"+id,category:'office-printers',before:{specifications:{ОС:'Windows Процесор: ARM',Процесор:'ARM'},manual_overrides:{}},after:{specifications:{ОС:'Windows',Процесор:'ARM'},manual_overrides:{}}}));
 async function fixture(){
   const db=new PGlite();await db.exec(`create table products(id bigint primary key,sku text,brand text,name text,category text,is_active boolean,specifications jsonb,manual_overrides jsonb,price numeric,stock_quantity integer,description text,updated_at timestamptz default now());create schema technoroom_maintenance;create table technoroom_maintenance.product_repair_backup(operation text,product_id bigint,before_row jsonb,backed_up_at timestamptz,primary key(operation,product_id));alter table technoroom_maintenance.product_repair_backup enable row level security;`);
@@ -37,4 +38,22 @@ test('builder rejects duplicate scope, commercial changes and SQL in operation i
   assert.throws(()=>specificationRepairSql([...plans,plans[0]]));
   assert.throws(()=>specificationRepairSql(plans,{operation:"x';drop table products;"}));
   assert.throws(()=>specificationRepairSql([{...plans[0],after:{...plans[0].after,price:1}}]));
+  assert.throws(()=>specificationRepairSql([{...plans[0],before:{...plans[0].before,description:'old'},after:{...plans[0].after,description:'new'}}]),/verified source/);
+});
+test('manufacturer description and fields are guarded, import-protected and restored together',async()=>{
+  const db=await fixture();
+  try{
+    await db.exec('create role anon;create role authenticated;');
+    await db.exec(await readFile(new URL('../supabase/reviewed-content-guard-upgrade.sql',import.meta.url),'utf8'));
+    const p={...plans[0],before:{...plans[0].before,description:'Опис не змінювати'},after:{...plans[0].after,description:'Перевірений опис',manual_overrides:{reviewed_specifications:['ОС'],reviewed_description:true}},reviewed:{source:'https://manufacturer.example/model',keys:['ОС'],protectDescription:true}};
+    await db.exec(specificationRepairSql([p],{operation:'manufacturer-content-test'}));
+    let row=(await db.query('select * from products where id=1')).rows[0];assert.equal(row.description,p.after.description);assert.deepEqual(row.manual_overrides,p.after.manual_overrides);
+    assert.equal(Number(row.price),123.45);assert.equal(row.stock_quantity,7);
+    await assert.rejects(db.exec("set technoroom.import_write='true';update products set description='Supplier overwrite' where id=1"),/Reviewed description protected/);
+    await db.exec(specificationRepairSql([p],{operation:'manufacturer-content-test',restore:true}));
+    row=(await db.query('select * from products where id=1')).rows[0];assert.equal(row.description,p.before.description);assert.deepEqual(row.specifications,p.before.specifications);assert.deepEqual(row.manual_overrides,p.before.manual_overrides);
+    await db.exec("update products set description='Later edit' where id=1");
+    await assert.rejects(db.exec(specificationRepairSql([p],{operation:'manufacturer-content-test-2'})),/Snapshot changed/);await db.exec('rollback');
+    assert.equal((await db.query("select count(*)::int n from technoroom_maintenance.product_repair_backup where operation='manufacturer-content-test-2'")).rows[0].n,0);
+  }finally{await db.close();}
 });

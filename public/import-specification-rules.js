@@ -7,12 +7,14 @@ import {applyWideFormatRule} from './wide-format-printers.js?v=20261017-customer
 import {productInterfaceValues} from './product-connectivity.js?v=20261017-customer-content';
 import {applyCustomerProductPolicy} from './product-content-policy.js?v=20261017-customer-content';
 import {planDuplicateSpecificationTails} from './specification-duplicate-tails.js?v=20261127-cleanup';
+import {planSpecificationLabelRepairs} from './specification-label-repairs.js?v=20261130-labels';
 
 export function normalizeImportedProductSpecifications(product) {
   product=applyCustomerProductPolicy(product);
   const projector=isProjectorProduct(product);
   let specs=normalizeSpecifications(product.specifications||{},{projector});
   specs=planDuplicateSpecificationTails({...product,specifications:specs}).after;
+  specs=planSpecificationLabelRepairs({...product,specifications:specs}).after;
   if(isPrinterDevice(product)||scannerOnly(product)){
     const interfaces=productInterfaceValues({...product,specifications:specs});
     if(interfaces.includes('Wi‑Fi')&&!String(specs['Інтерфейси']||'').trim())specs['Інтерфейси']=interfaces.join(', ');

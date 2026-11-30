@@ -1,7 +1,7 @@
-import {mergeImportedSpecifications} from './import-specification-rules.js?v=20261127-cleanup';
+import {mergeImportedSpecifications} from './import-specification-rules.js?v=20261130-labels';
 import {cleanCustomerText} from './product-content-policy.js?v=20261017-customer-content-3';
 import {manualFields,preserveManualSpecifications,manualImportConflicts} from './product-manual-overrides.js?v=20261116-reviewed-fields';
-import {supplierProductContent} from './supplier-product-content.js?v=20261029-shared';
+import {supplierProductContent} from './supplier-product-content.js?v=20261130-labels';
 const same=(left,right)=>JSON.stringify(left??null)===JSON.stringify(right??null);
 export const importUpdateDefaults={price:true,stock:true,specifications:true,images:false,category:false,description:true};
 export function buildImportChangePlan(row,current,options={},category='') {

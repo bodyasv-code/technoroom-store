@@ -1,5 +1,7 @@
 # Epson targeted manufacturer repairs, 2026-12-01
 
+Same-day follow-up: the five deferred cards below were subsequently completed using official European sources. See the [combined forty-card result](epson-manufacturer-followup-2026-12-01.md). The details below record the initial 35-card pass.
+
 Applied targeted repairs and concise Ukrainian descriptions to 35 exact-SKU cards. Removed or replaced 37 malformed supplier rows; changed 154 specification keys and protected 165 verified/deleted keys. Other sibling fields remain unchanged and unreviewed. This pass does not certify entire specification tables.
 
 ## Sources and matching

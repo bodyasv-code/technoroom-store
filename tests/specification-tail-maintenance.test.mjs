@@ -57,3 +57,26 @@ test('manufacturer description and fields are guarded, import-protected and rest
     assert.equal((await db.query("select count(*)::int n from technoroom_maintenance.product_repair_backup where operation='manufacturer-content-test-2'")).rows[0].n,0);
   }finally{await db.close();}
 });
+test('follow-up corrections preserve the exact existing review and its tombstones through apply and restore',async()=>{
+  const db=await fixture();
+  try{
+    await db.exec('create role anon;create role authenticated;');
+    await db.exec(await readFile(new URL('../supabase/reviewed-content-guard-upgrade.sql',import.meta.url),'utf8'));
+    const initial={...plans[0],after:{specifications:{ОС:'Windows'},manual_overrides:{reviewed_specifications:['ОС','Процесор'],reviewed_description:true}},reviewed:{source:'https://manufacturer.example/model',keys:['ОС','Процесор'],protectDescription:true}};
+    await db.exec(specificationRepairSql([initial],{operation:'initial-review'}));
+    const registry=(await db.query('select to_jsonb(r) data from technoroom_maintenance.reviewed_product_content r')).rows[0].data;
+    const follow={...initial,before:initial.after,after:{specifications:{ОС:'Linux'},manual_overrides:initial.after.manual_overrides},reviewed:{...initial.reviewed,existingOperation:'initial-review'}};
+    await db.exec(specificationRepairSql([follow],{operation:'follow-review'}));
+    assert.deepEqual((await db.query('select to_jsonb(r) data from technoroom_maintenance.reviewed_product_content r')).rows[0].data,registry);
+    assert.equal((await db.query('select specifications from products where id=1')).rows[0].specifications.ОС,'Linux');
+    await db.exec('update products set price=150 where id=1');
+    await db.exec(specificationRepairSql([follow],{operation:'follow-review',restore:true}));
+    const row=(await db.query('select * from products where id=1')).rows[0];assert.deepEqual(row.specifications,initial.after.specifications);assert.equal(Number(row.price),150);
+    assert.deepEqual((await db.query('select to_jsonb(r) data from technoroom_maintenance.reviewed_product_content r')).rows[0].data,registry);
+    await assert.rejects(db.exec("set technoroom.import_write='true';update products set specifications='{}' where id=1"),/Reviewed specification protected/);
+    assert.throws(()=>specificationRepairSql([{...follow,after:{...follow.after,specifications:{...follow.after.specifications,Нове:'unprotected'}}}],{operation:'invalid-follow'}),/outside existing review/);
+    await db.exec("update technoroom_maintenance.reviewed_product_content set source='changed'");
+    await assert.rejects(db.exec(specificationRepairSql([follow],{operation:'stale-follow'})),/Existing review changed/);await db.exec('rollback');
+    assert.equal((await db.query("select count(*)::int n from technoroom_maintenance.product_repair_backup where operation='stale-follow'")).rows[0].n,0);
+  }finally{await db.close();}
+});

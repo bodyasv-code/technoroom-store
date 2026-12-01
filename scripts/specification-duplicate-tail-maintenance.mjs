@@ -6,7 +6,12 @@ export function specificationRepairSql(plans,{operation='spec-duplicate-tails-20
     for(const row of [p.before,p.after])if(Object.keys(row).some(k=>!['specifications','manual_overrides','description'].includes(k))||!row.specifications||Array.isArray(row.specifications)||!Object.hasOwn(row,'manual_overrides'))throw Error('Only approved content and its protection marks may change');
     if(Object.hasOwn(p.before,'description')!==Object.hasOwn(p.after,'description')||Object.hasOwn(p.after,'description')&&(!p.reviewed?.protectDescription||typeof p.after.description!=='string'||!p.after.description.trim()))throw Error('Description changes require a verified source and complete snapshots');
     if(JSON.stringify(p.before)===JSON.stringify(p.after))throw Error('Unchanged repair');
-    if(p.reviewed&&(!/^https:\/\//.test(p.reviewed.source)||!Array.isArray(p.reviewed.keys)||!p.reviewed.keys.length||p.reviewed.keys.some(key=>typeof key!=='string'||(!Object.hasOwn(p.before.specifications,key)&&!Object.hasOwn(p.after.specifications,key)))))throw Error('Invalid manufacturer review');
+    if(p.reviewed&&(!/^https:\/\//.test(p.reviewed.source)||!Array.isArray(p.reviewed.keys)||!p.reviewed.keys.length||p.reviewed.keys.some(key=>typeof key!=='string'||!key||!p.reviewed.existingOperation&&(!Object.hasOwn(p.before.specifications,key)&&!Object.hasOwn(p.after.specifications,key)))))throw Error('Invalid manufacturer review');
+    if(p.reviewed?.existingOperation){
+      if(!/^[a-z0-9-]+$/.test(p.reviewed.existingOperation)||JSON.stringify(p.before.manual_overrides)!==JSON.stringify(p.after.manual_overrides))throw Error('Existing review must remain unchanged');
+      const changed=[...new Set([...Object.keys(p.before.specifications),...Object.keys(p.after.specifications)])].filter(key=>JSON.stringify(p.before.specifications[key])!==JSON.stringify(p.after.specifications[key]));
+      if(changed.some(key=>!p.reviewed.keys.includes(key)))throw Error('Change outside existing review');
+    }
   }
   // The SQL editor/browser bridge has a message-size limit. Send the complete
   // before snapshot once and reconstruct the exact after snapshot from a patch.
@@ -18,6 +23,8 @@ export function specificationRepairSql(plans,{operation='spec-duplicate-tails-20
       patch:Object.fromEntries(keys.filter(key=>Object.hasOwn(p.after.specifications,key)).map(key=>[key,p.after.specifications[key]])),
       removed:keys.filter(key=>!Object.hasOwn(p.after.specifications,key))};
   });
+  const existingReviewCheck=`perform 1 from technoroom_maintenance.reviewed_product_content where product_id=(item->>'id')::bigint and sku=item->>'sku' and brand=item->>'brand' and operation=item->'reviewed'->>'existingOperation' and source=item->'reviewed'->>'source' and to_jsonb(specification_keys)=item->'reviewed'->'keys' and protect_description=coalesce((item->'reviewed'->>'protectDescription')::boolean,false) for update;
+   if not found then raise exception 'Existing review changed';end if;`;
   return `begin;
 set local lock_timeout='5s';set local statement_timeout='60s';set local technoroom.import_write='true';
 create temporary table spec_tail_plan(payload jsonb) on commit drop;
@@ -37,15 +44,19 @@ begin
   ${restore?`select before_row into restored from technoroom_maintenance.product_repair_backup where operation='${operation}' and product_id=(item->>'id')::bigint;
   if restored is null or exists(select 1 from jsonb_each(item->'before') e where restored->e.key is distinct from e.value) then raise exception 'Backup missing or changed';end if;
   if item?'reviewed' then
+   if item->'reviewed'?'existingOperation' then ${existingReviewCheck} else
    delete from technoroom_maintenance.reviewed_product_content where product_id=(item->>'id')::bigint and operation='${operation}' and sku=item->>'sku' and brand=item->>'brand';
    if not found then raise exception 'Review enrollment changed';end if;
+   end if;
   end if;
   expected:=original||jsonb_build_object('specifications',restored->'specifications','manual_overrides',restored->'manual_overrides')||case when item->'before'?'description' then jsonb_build_object('description',restored->'description') else '{}'::jsonb end;`:`if exists(select 1 from technoroom_maintenance.product_repair_backup where operation='${operation}' and product_id=(item->>'id')::bigint) then raise exception 'Operation already backed up';end if;
   insert into technoroom_maintenance.product_repair_backup(operation,product_id,before_row,backed_up_at) values('${operation}',(item->>'id')::bigint,original,now());
   if item?'reviewed' then
    if not(select relrowsecurity from pg_class where oid='technoroom_maintenance.reviewed_product_content'::regclass) then raise exception 'Private review registry required';end if;
+   if item->'reviewed'?'existingOperation' then ${existingReviewCheck} else
    if exists(select 1 from technoroom_maintenance.reviewed_product_content where product_id=(item->>'id')::bigint) then raise exception 'Product already reviewed';end if;
    insert into technoroom_maintenance.reviewed_product_content(product_id,sku,brand,source,protect_description,specification_keys,operation) values((item->>'id')::bigint,item->>'sku',item->>'brand',item->'reviewed'->>'source',coalesce((item->'reviewed'->>'protectDescription')::boolean,false),array(select jsonb_array_elements_text(item->'reviewed'->'keys')),'${operation}');
+   end if;
   end if;
   expected:=original||(item->'after');`}
   perform set_config('technoroom.import_write',case when item?'reviewed' then 'false' else 'true' end,true);

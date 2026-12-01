@@ -32,6 +32,8 @@ All 32 related checks passed. The actual 17-row data set was applied and restore
 
 Remaining review work:
 
+Update, 2026-12-01: five of the six source questions below were resolved in the [Canon follow-up](canon-confirmed-fields-2026-12-01.md). E3640's colour speed unit remains open. The list below records the original batch's state on November 30.
+
 - 174 cards still have structural flags.
 - Six source questions remain within this batch: duplex mode for GX1040/GX2040/GX3040/GX4040 (the detailed source gives paper formats without mode), E3640 colour speed unit, and MG2541S connectivity (no explicit detailed source row). The four duplex fields display `Режим уточнюється`; the other unsupported fields are omitted. Their separate review records must be retained even though the malformed-row checks now pass.
 - Four initially attempted Ukrainian URLs returned 404: G3470, E414, LiDE 300 and LiDE 400. This is not proof that official documentation is unavailable; those models remain queued for other official sources.

@@ -22,7 +22,8 @@ import {articleHasContent} from './article-format.js?v=20261011-article-links';
 import {productNameWithSku, officeSupplyCategoryPlan, isSpecializedPrinterName} from './product-identity.js?v=20261019-labelworks';
 import {createCategoryTree,categoryOptions} from './category-tree.js?v=20261019-nested';
 import {rankAdminProducts as rankAdminProductMatches} from './admin-product-search.js?v=20261020-ranking-exact';
-import {supplierImportBlock} from './product-suppliers.js?v=20261020-suppliers';
+import {supplierImportBlock} from './product-suppliers.js?v=20261214-gg';
+import {normalizeImportSku as normaliseSku, ercProductImages} from './supplier-sku.js?v=20261214-gg';
 import {mountSupplierAdmin,supplierFilteredProducts} from './product-suppliers-admin.js?v=20261102-stock';
 const supplierRegistry={ready:false,links:[],exclusions:[]};
 const rankAdminProducts=(products,query)=>rankAdminProductMatches(supplierFilteredProducts(products,supplierRegistry,document.querySelector('#supplierFilter')?.value),query);
@@ -43,7 +44,7 @@ import {normalizeSpecifications} from './specification-normalization.js?v=202610
 import {canonicalBrandName, brandConsolidationPlan} from './brand-normalization.js?v=20261012-brand-cleanup';
 import {removeUnusedBrandDuplicate} from './brand-cleanup.js?v=20261012-brand-cleanup';
 import {createQualityAudit, mountQualityPanel} from './catalog-quality.js?v=20261024-office';
-import {createImportAudit, auditEligible, auditMarkup, showImportReview} from './import-audit.js?v=20261029-shared';
+import {createImportAudit, auditEligible, auditMarkup, showImportReview} from './import-audit.js?v=20261214-gg';
 import {buildImportChangePlan,showImportChangePlans,importSnapshot} from './import-change-plan.js?v=20261130-labels';
 import {supplierProductContent} from './supplier-product-content.js?v=20261130-labels';
 import {mountMtiPricePreview} from './mti-price-admin.js?v=20261123-source';
@@ -507,7 +508,6 @@ supabase.auth.getSession().then(({data:{session}})=>session?(passwordSetupMode?v
     if (/є в наявності|в наявності|in stock|available|^так$|^yes$/i.test(status)) return 'in_stock';
     return '';
   };
-  const normaliseSku = (value = '') => cleanImportText(value).replace(/^\*+|\*+$/g, '').toUpperCase();
   const normaliseCategory = (value = '') => cleanImportText(value).toLocaleLowerCase('uk-UA').replace(/[ʼ’']/g, '').replace(/\s+/g, ' ');
   const normaliseSpecKey = (value = '') => cleanImportText(value).toLocaleLowerCase('uk-UA').replace(/[:\s]+$/g, '');
   const canonicalSpecKey = (value) => {
@@ -1316,8 +1316,7 @@ supabase.auth.getSession().then(({data:{session}})=>session?(passwordSetupMode?v
       // коли XML не містить окремого тега картинки, додаємо цю адресу для
       // подальшого безпечного завантаження у наше сховище.
       const sourceImages = imagesFrom(node, comment);
-      const ercSkuImage = !isAsbis && sku ? ercImage('https://www.erc.ua/i/goods/' + encodeURIComponent(sku) + '.jpg') : '';
-      const images = [...new Set([...sourceImages, ercSkuImage].filter(Boolean))];
+      const images = isAsbis ? sourceImages : ercProductImages(sku, sourceImages, 'xml');
       const row = { key: sku + '-' + index, vendor, name: cleanImportText(name), sku, sourceCategory, subcategory, price: importNumber(priceValue), hasPrice: Boolean(cleanImportText(priceValue)), stock, hasStock: Boolean(cleanImportText(stockValue) || availabilityStatus), availabilityStatus: availabilityStatus || undefined, description: importDescription(shortDescription, comment) || cleanImportText(sourceName), specifications, images };
       row.rawStock = stockValue;
       row.supplier = isAsbis ? 'ASBIS' : 'ERC';
@@ -1387,14 +1386,14 @@ supabase.auth.getSession().then(({data:{session}})=>session?(passwordSetupMode?v
       });
       // The ERC content catalogue uses the SKU as the image file name. A URL
       // present in the workbook wins; the predictable SKU URL is a fallback.
-      const imageUrl = ercImage(value(imageColumn)) || ercImage('https://www.erc.ua/i/goods/' + encodeURIComponent(sku) + '.jpg');
+      const images = ercProductImages(sku, [ercImage(value(imageColumn))], 'xlsx');
       const name = compactImportName(sourceName, sku, vendor);
       rows.push({
         key: 'erc-xlsx-' + sku + '-' + index, vendor, name, sku,
         sourceCategory: value(categoryColumn), subcategory: value(subcategoryColumn),
         price: 0, hasPrice: false, stock: 0, hasStock: false, availabilityStatus: '',
         description, specifications: normalizeImportedProjector(name, vendor, description, mergeMissingSpecifications(rawSpecifications, templateSpecifications([name, sourceName, description].join(' '))), sku),
-        images: imageUrl ? [imageUrl] : [],
+        images,
       });
     }
     if (!rows.length) throw new Error('У Excel не знайдено контент для товарів із поточного вибору. Перевірте SKU та основний XML/API.');
@@ -1704,7 +1703,8 @@ supabase.auth.getSession().then(({data:{session}})=>session?(passwordSetupMode?v
     return {
       key: 'erc-' + (sku || index), supplier:'ERC', vendor, name, sku, sourceCategory: cleanImportText(source.category || source.Category || source.categoryName || ''), subcategory: cleanImportText(source.subcategory || source.Subcategory || ''),
       price, hasPrice: rawPrice != null && price > 0, stock: hasStock ? stock : 0, hasStock, availabilityStatus: hasStock ? (stock > 0 ? 'in_stock' : 'out_of_stock') : '',
-      description, specifications: normalizeImportedProjector(name, vendor, description, mergeMissingSpecifications(sourceSpecifications, templateSpecifications([name, sourceName, description].join(' '))), sku), images: [ercImage(source.pic || source.Pic || source.image || source.Image)].filter(Boolean),
+      description, specifications: normalizeImportedProjector(name, vendor, description, mergeMissingSpecifications(sourceSpecifications, templateSpecifications([name, sourceName, description].join(' '))), sku),
+      images: ercProductImages(sku, [ercImage(source.pic || source.Pic || source.image || source.Image)], 'api'),
     };
   };
   const setErcMessage = (message, error = false) => {

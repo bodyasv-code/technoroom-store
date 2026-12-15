@@ -3,8 +3,9 @@ import {printerDuplexMode} from './printer-duplex.js?v=20261016-import-guards-2'
 import {printerDeviceKind,verifiedCanonPrintMode,printPaperPlan} from './printer-import-context.js?v=20261017-photo-paper';
 import {specificationContentProblems} from './supplier-specification-parser.js?v=20261127-cleanup';
 import {supplierBrandConflict} from './supplier-product-content.js?v=20261029-shared';
+import {normalizeImportSku} from './supplier-sku.js?v=20261214-gg';
 export const auditSku = value => {
-  const sku=String(value ?? '').trim().replace(/^\*+|\*+$/g,'').toUpperCase();
+  const sku=normalizeImportSku(value);
   return /^(?:NULL|UNDEFINED|NONE|—|-)$/.test(sku) ? '' : sku;
 };
 const text = value => String(value ?? '').trim().toLocaleLowerCase('uk-UA');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCategoryTree,visibleCategoryRows,categoryOptions,categoryMenuMarkup} from '../public/category-tree.js';
+import {catalogCategoryScope} from '../public/catalog-category-scope.js';
 const rows=[
  {id:1,slug:'office',name:'Оргтехніка',parent_id:null},
  {id:'2',slug:'special',name:'Спеціалізовані',parent_id:'1'},
@@ -36,7 +37,8 @@ assert.ok(app.includes("document.getElementById('catalogMega')||document.getElem
 assert.ok(app.includes('if(!mega.hidden&&compactMenu())renderRoots()'));
 assert.ok(app.includes('storefrontTree.path(leaf.slug)'));
 assert.ok(app.includes('storefrontTree.children(current.id)'));
-assert.ok(app.includes('...storefrontTree.branch(resolved)'));
+assert.ok(app.includes('catalogCategoryScope(storefrontTree,slug)'));
+assert.deepEqual([...catalogCategoryScope(tree,'special')],['special','thermal','portable']);
 const admin=readFileSync(new URL('../public/admin.js',import.meta.url),'utf8');
 assert.ok(admin.includes('canParent(r.id,r.parent_id)'));assert.ok(admin.includes('!categoryBranch.has(p.category)'));
 console.log('Four-level menus, breadcrumbs, descendant scope, admin choices, hidden ancestors, stable URLs, escaping and cycle guards: OK');

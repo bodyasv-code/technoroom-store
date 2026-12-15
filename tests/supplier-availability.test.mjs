@@ -9,7 +9,8 @@ test('explicit MTI clarification is distinct from empty, zero and positive stock
   assert.equal(mtiStock(' Потребує уточнення ').kind,'needs_confirmation');
   assert.equal(mtiStock('Потребує уточнення').quantity,null);
   assert.equal(mtiStock('').kind,'unknown');
-  assert.equal(mtiStock('-').kind,'unknown');
+  assert.equal(mtiStock('-').kind,'exact');
+  assert.equal(mtiStock('-').quantity,0);
   assert.equal(mtiStock('0').kind,'exact');
   assert.equal(mtiStock('3').quantity,3);
 });

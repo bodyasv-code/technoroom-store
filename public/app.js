@@ -171,7 +171,6 @@ async function home() {
     if(cats.length){
       const roots=createCategoryTree(cats).roots;
       if(cards) cards.innerHTML=roots.slice(0,8).map(c=>{const source=c.image_path?(String(c.image_path).startsWith('http')?c.image_path:supabase.storage.from('product-images').getPublicUrl(c.image_path).data.publicUrl):'';return `<a href="catalog.html?category=${encodeURIComponent(c.slug)}"><div class="home-cat-visual">${source?'<img src="'+escapeHtml(source)+'" alt="" loading="lazy">':categoryIcon(c)}</div><b>${escapeHtml(c.name)}</b><span>Переглянути →</span></a>`}).join('');
-      await mountMegaCatalog();
     }
   } catch(e){ console.warn('Категорії головної',e); }
   const q=document.getElementById('homeSideSearch'), brand=document.getElementById('homeBrand'), minI=document.getElementById('homePriceMin'), maxI=document.getElementById('homePriceMax'), minR=document.getElementById('homePriceMinRange'), maxR=document.getElementById('homePriceMaxRange'), cap=document.getElementById('homePriceCaption'), stock=document.getElementById('homeStockOnly'), sort=document.getElementById('homeSort');
@@ -559,7 +558,6 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
     productsLoaded = true;
     renderedFromCache = true;
     mount();
-    await mountMegaCatalog();
     return;
   }
   // Перший екран отримуємо швидко, а повний набір для локальних фільтрів
@@ -593,7 +591,6 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   productsLoaded = true;
   renderedFirstScreen = true;
   mount();
-  await mountMegaCatalog();
   const offsets = Array.from({ length: Math.max(0, Math.ceil(Math.max(0, total - initialRows.length) / pageSize)) }, (_, index) => firstScreenSize + index * pageSize);
   const following = await Promise.all(offsets.map(async (from) => {
     const result = await request(from);
@@ -614,7 +611,7 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
     if(!renderedFromCache&&!renderedFirstScreen)products=[];
     if(renderedFirstScreen)document.getElementById('catalogGrid')?._catalogDraw?.();
   }
-} finally { if (!renderedFromCache && !renderedFirstScreen) { productsLoaded = true; productsHydrating = false; mount(); await mountMegaCatalog(); } } }
+} finally { if (!renderedFromCache && !renderedFirstScreen) { productsLoaded = true; productsHydrating = false; mount(); } } }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadProducts, { once: true });
 else loadProducts();
 
@@ -676,11 +673,8 @@ mountHomeBanners();
 async function mountMegaCatalog() {
   const mega=document.getElementById('catalogMega')||document.getElementById('homeCatalogMega'), rootsEl=document.getElementById('megaRoots')||document.getElementById('homeMegaRoots'), childrenEl=document.getElementById('megaChildren')||document.getElementById('homeMegaChildren');
   if(!mega||!rootsEl||!childrenEl) return;
-  if(mega.dataset.catalogReady==='true')return;
   const cats=await loadStorefrontCategories();
   if(!cats?.length) return;
-  if(mega.dataset.catalogReady==='true')return;
-  mega.dataset.catalogReady='true';
   if(mega.id==='homeCatalogMega'&&!mega.querySelector('.catalog-mega-inner')){
     const inner=document.createElement('div');inner.className='home-wide catalog-mega-inner';inner.append(rootsEl,childrenEl);mega.append(inner);
   }
@@ -709,10 +703,13 @@ async function mountMegaCatalog() {
   renderRoots();
   if(roots[0]&&!compactMenu()) show(roots[0]);
   const toggle=document.getElementById('catalogMenuToggle')||document.getElementById('homeCatalogToggle');
-  toggle.setAttribute('aria-controls',mega.id);toggle.setAttribute('aria-expanded','false');
-  toggle.onclick=(event)=>{ event.preventDefault(); mega.hidden=!mega.hidden;if(!mega.hidden&&compactMenu())renderRoots();toggle.setAttribute('aria-expanded',String(!mega.hidden)); };
+  toggle.setAttribute('aria-controls',mega.id);
+  toggle.setAttribute('role','button');
+  toggle.onkeydown=event=>{if(event.key===' '){event.preventDefault();if(!event.repeat)toggle.click();}};
+  toggle.onclick=(event)=>{ if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return; event.preventDefault(); mega.hidden=!mega.hidden;if(!mega.hidden&&compactMenu())renderRoots();toggle.setAttribute('aria-expanded',String(!mega.hidden)); };
   mountMobileCategoryMenu({menu:mega,toggle,categories:cats,escape:escapeHtml,icon:categoryIcon,restoreDesktop:()=>{renderRoots();if(roots[0]&&!compactMenu())show(roots[0]);}});
   document.querySelectorAll('[data-open-catalog]').forEach(link=>link.onclick=event=>{event.preventDefault();if(mega.hidden) toggle.click();toggle.scrollIntoView({block:'nearest'});rootsEl.querySelector('button')?.focus({preventScroll:true})});
+  toggle.setAttribute('aria-expanded','false');
   document.addEventListener('pointerdown',(event)=>{
     if(!mega.hidden&&!mega.contains(event.target)&&!toggle.contains(event.target)){mega.hidden=true;toggle.setAttribute('aria-expanded','false');}
   });
@@ -1420,6 +1417,14 @@ const loadStorefrontCategories = async () => {
     .catch(() => []);
   return storefrontCategoriesRequest;
 };
+
+// Start navigation independently of products, promotions and cart hydration.
+mountMegaCatalog()
+  .catch(error => console.warn('Не вдалося підготувати меню категорій', error))
+  .finally(() => {
+    const toggle = document.getElementById('catalogMenuToggle') || document.getElementById('homeCatalogToggle');
+    toggle?.dispatchEvent(new Event('catalog-initialized'));
+  });
 
 const storefrontCategoryBranch = slug => catalogCategoryScope(storefrontTree,slug);
 

@@ -18,7 +18,7 @@ for(const page of ['admin.html','checkout.html']){
 }
 const home=await read('index.html');
 assert.equal((home.match(/data-open-catalog aria-controls="homeCatalogMega"/g)||[]).length,2);
-assert.match(home,/class="store-intro-link" href="#homeCategoryCards"/);
+assert.match(home,/class="store-intro-link" href="\/catalog"/);
 const app=await read('app.js');
 assert.match(app,/querySelectorAll\('\[data-open-catalog\]'\)/);
 assert.match(app,/if\(mega.hidden\) toggle.click\(\)/);

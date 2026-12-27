@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import {catalogResultState as state} from '../public/catalog-loading-state.js';
+import {catalogResultState as state,catalogCountLabel} from '../public/catalog-loading-state.js';
+assert.deepEqual([0,1,2,5,11,14,21,24,111,122].map(catalogCountLabel),[
+  '0 товарів','1 товар','2 товари','5 товарів','11 товарів','14 товарів',
+  '21 товар','24 товари','111 товарів','122 товари'
+]);
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {catalogRequestScope,mergeCatalogRows,applyCatalogScope,cartProductIds} from '../public/catalog-scope.js';

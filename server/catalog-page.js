@@ -3,6 +3,7 @@ import {createClient} from '@supabase/supabase-js';
 import {createCategoryTree,visibleCategoryRows} from '../public/category-tree.js';
 import {canonicalCategorySlug,catalogCategoryScope} from '../public/catalog-category-scope.js';
 import {catalogSeoDetails,catalogHeadMarkup} from '../public/catalog-seo.js';
+import {catalogCountLabel} from '../public/catalog-loading-state.js';
 import {htmlEscape as e,compactProductName,productImageUrl} from '../public/product-seo.js';
 
 const notFound=()=>Object.assign(new Error('Category not found'),{status:404});
@@ -52,7 +53,7 @@ export function renderCatalogPage(template,data,storageOrigin){
     .replace('</head>',()=>catalogHeadMarkup(details)+'</head>')
     .replace(/<p class="breadcrumbs" id="catalogBreadcrumbs">[^]*?<\/p>/,()=>'<p class="breadcrumbs" id="catalogBreadcrumbs">'+crumbs+'</p>')
     .replace('<h1 id="catalogTitle">Каталог техніки</h1>',()=>'<h1 id="catalogTitle">'+e(details.heading)+'</h1>'+navigation)
-    .replace('<span id="resultCount"></span>',()=>'<span id="resultCount">'+(count===null?'':count+' товарів')+'</span>')
+    .replace('<span id="resultCount"></span>',()=>'<span id="resultCount">'+(count===null?'':catalogCountLabel(count))+'</span>')
     .replace('<div class="catalog-grid" id="catalogGrid"></div>',()=>'<div class="catalog-grid" id="catalogGrid"'+(cards?' data-server-rendered="true"':'')+'>'+(cards||'<p class="empty-cart">'+(details.filtered?'Завантажуємо результати…':'Наразі товарів у цій категорії немає.')+'</p>')+'</div>')
     .replace('<nav class="catalog-pagination" id="catalogPagination" aria-label="Сторінки каталогу"></nav>',()=>'<nav class="catalog-pagination" id="catalogPagination" aria-label="Сторінки каталогу">'+pagination+'</nav>');
 }

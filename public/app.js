@@ -22,7 +22,7 @@ import {FREE_DELIVERY_THRESHOLD} from './merchant-policies.js';
 import {projectorDisplayEntries} from './projector-display.js?v=20261013-light-details';
 import {orderSpecificationEntries} from './specification-order.js?v=20261013-printer-rules';
 import {isPrinterDevice, printerDisplayEntries} from './printer-display.js?v=20261017-customer-content';
-import {catalogResultState} from './catalog-loading-state.js?v=20261013-catalog-loading';
+import {catalogResultState, catalogCountLabel} from './catalog-loading-state.js?v=20261227-count';
 import {catalogRequestScope, catalogCacheKey, mergeCatalogRows, applyCatalogScope, cartProductIds} from './catalog-scope.js?v=20261013-cart-ids';
 import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice} from './store-pricing.js?v=20261127-price-request';
 import {formatCheckoutPhone, validCheckoutPhone} from './checkout-phone.js?v=20261013-checkout-usability';
@@ -284,7 +284,7 @@ document.head.appendChild(catalogSchema);
     if (sort.value === 'price-desc') shown.sort((a, b) => b.price - a.price);
     if (sort.value === 'name') shown.sort((a, b) => a.name.localeCompare(b.name, 'uk'));
     root.innerHTML = shown.length ? shown.map(card).join('') : '<p class="empty-cart">За цими параметрами товарів не знайдено.</p>';
-    document.getElementById('resultCount').textContent = `${shown.length} товарів`;
+    document.getElementById('resultCount').textContent = catalogCountLabel(shown.length);
     bind(root);
   };
   buttons.forEach((button) => button.onclick = () => {
@@ -2146,7 +2146,7 @@ catalog = function () {
     root.querySelector('[data-retry-catalog]')?.addEventListener('click',()=>location.reload());
     document.getElementById('resultCount').textContent = productsHydrating
       ? (catalogProductScope==='all'?'Завантажуємо решту каталогу…':'Завантажуємо решту товарів категорії…')
-      : catalogLoadFailed ? 'Каталог завантажено не повністю. Оновіть сторінку для повторної спроби.' : shown.length + ' товарів';
+      : catalogLoadFailed ? 'Каталог завантажено не повністю. Оновіть сторінку для повторної спроби.' : catalogCountLabel(shown.length);
     if (pagination) {
       pagination.hidden = productsHydrating || catalogLoadFailed || pages <= 1;
       pagination.innerHTML = !productsHydrating && !catalogLoadFailed && pages > 1 ? '<button type="button" data-catalog-page="prev" '+(page === 1 ? 'disabled' : '')+'>← Попередні</button><span>Сторінка '+page+' з '+pages+'</span><button type="button" data-catalog-page="next" '+(page === pages ? 'disabled' : '')+'>Наступні →</button>' : '';

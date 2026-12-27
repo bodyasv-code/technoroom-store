@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {recommendedProducts} from '../public/store-recommendations.js';
+import {recommendedProducts,catalogAlternatives} from '../public/store-recommendations.js';
 import {productAvailability} from '../public/product-seo.js';
 import {formatProductPrice} from '../public/store-pricing.js';
 const product=(id,extra={})=>({id,name:'Live product '+id,type:'printers',price:100,stock:true,image:'photo.jpg',...extra});
@@ -10,6 +10,13 @@ assert.deepEqual(recommendedProducts(rows,{currentId:20}).map(row=>row.id),[21,2
 assert.deepEqual(recommendedProducts(rows,{allowedCategories:new Set(['audio'])}).map(row=>row.id),[23]);
 assert.deepEqual(recommendedProducts([product(1),product(2,{stock:undefined})]).map(row=>row.id),[1]); // Real database ID 1 is not a forbidden demo ID.
 assert.deepEqual(recommendedProducts([product(20),product(24,{parentProductId:20})],{currentId:24}),[]);
+const filtered=[product(41,{price:60000}),product(42,{price:50000}),product(43,{price:60000}),
+  product(44,{price:55000,stock:false}),product(45,{price:70000}),product(46,{price:59000})];
+const discounted=p=>p.id===43?49000:p.price;
+const alternatives=catalogAlternatives(filtered,[filtered[0]],'50000','60000',discounted);
+assert.deepEqual(alternatives.map(p=>p.id),[42,46]);
+assert.deepEqual(catalogAlternatives(filtered,filtered,'','',discounted),[]);
+assert.deepEqual(catalogAlternatives(filtered,[],'70000','',discounted).map(p=>p.id),[45]);
 const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 assert.ok(!source.includes('fallbackProducts'));assert.ok(source.includes('let products = [];'));
 assert.ok(!source.includes('<h2>Популярні товари</h2>'));
@@ -41,4 +48,13 @@ assert.ok(!root.innerHTML.includes('Наявність уточнюється'))
 context.products=[product(20,{stock:true,stockQuantity:3,supplierStockUncertain:true})];context.refresh();
 assert.ok(!root.innerHTML.includes('Наявність уточнюється'));assert.ok(root.innerHTML.includes('В наявності'));
 context.products=[];context.refresh();assert.equal(root,null);
+context.products=[...rows,...filtered];context.isProductPage=false;context.location.search='';
+context.pool=alternatives;
+vm.runInContext('catalogRecommendationPool=pool;refreshStorefrontRecommendations()',context);
+assert.match(root.innerHTML,/Live product 42/);
+assert.doesNotMatch(root.innerHTML,/Live product (21|41|43|44|45)/);
+vm.runInContext('catalogRecommendationPool=[];refreshStorefrontRecommendations()',context);
+assert.doesNotMatch(root.innerHTML,/Рекомендуємо/);
+assert.match(root.innerHTML,/Нещодавно переглянуті/);
+assert.match(source,/catalogAlternatives\(shown,visible,priceMin\?\.value,price\.value,salePrice\)/);
 console.log('No demo cards or timed races, late data/hydration, genuine catalog IDs, category scope, stock/price, variants and recent-history guards: OK');

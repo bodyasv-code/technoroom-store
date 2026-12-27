@@ -5,10 +5,28 @@ import {runInNewContext} from 'node:vm';
 import {quantityIssue, changeQuantity, restoreCart, cartRowsForDisplay} from '../public/cart-quantity.js';
 import {storeSearchFilter, findSearchProducts} from '../public/store-search.js';
 import {productAvailability} from '../public/product-seo.js';
+import {FREE_DELIVERY_THRESHOLD} from '../public/merchant-policies.js';
 
 const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const samsung={id:439,sku:'SP-LPF5DSAXXUA',name:'Samsung The Premiere 5',price:59999,stockQuantity:2};
 const canon={id:4832,sku:'8568B001',name:'Набір Canon RP-108 для 108 фотознімків',price:1999,stockQuantity:4};
+
+test('cart starts pending across storefront templates and resolves zero only for an empty cart',()=>{
+  for(const path of ['public/index.html','public/checkout.html','server/catalog-template.html','server/product-template.html']){
+    const html=readFileSync(new URL('../'+path,import.meta.url),'utf8');
+    assert.match(html,/id="cartCount" aria-busy="true">…</);
+    if(path.includes('checkout.html')){
+      assert.match(html,/id="checkoutSummary" aria-busy="true"/);
+      assert.match(html,/id="checkoutReviewTotal".*?checkout-submit" type="submit" disabled/);
+    }
+  }
+  const start=app.indexOf('renderCart = () => {');
+  const count={busy:true,removeAttribute(key){if(key==='aria-busy')this.busy=false;}};
+  const ctx={cart:[{quantity:2},{quantity:1}],document:{getElementById:key=>key==='cartCount'?count:null}};
+  runInNewContext(app.slice(start,app.indexOf('\n};',start)+3)+';renderCart()',ctx);
+  assert.equal(count.busy,false);assert.equal(count.textContent,3);
+  ctx.cart.length=0;ctx.renderCart();assert.equal(count.textContent,0);
+});
 
 test('remote candidates include compact SKU and model, then the same ranking applies locally',()=>{
   const other={name:'RP фотопапір для 108 знімків',id:4};
@@ -64,10 +82,12 @@ test('real add handler refuses a third unit without saving or tracking it',()=>{
 });
 
 test('real checkout summary blocks stale quantity and restores a valid total after minus',()=>{
-  const cart=[{productId:439,quantity:3}],submit={},form={querySelector:()=>submit};
+  const cart=[{productId:439,quantity:3}],submit={},review={},cost={},delivery={value:'nova_poshta'};
+  const form={querySelector:s=>s.includes('deliveryMethod')?delivery:submit};
   const plus={dataset:{checkoutPlus:'0'}},minus={dataset:{checkoutMinus:'0'}},notices=[];
-  const root={querySelectorAll:s=>s.includes('minus')?[minus]:s.includes('plus')?[plus]:[]};
-  const ctx={cart,form,document:{getElementById:()=>root},changeQuantity,cartRowsForDisplay,
+  const root={removeAttribute(){},querySelectorAll:s=>s.includes('minus')?[minus]:s.includes('plus')?[plus]:[]};
+  const ctx={cart,form,FREE_DELIVERY_THRESHOLD,changeQuantity,cartRowsForDisplay,
+    document:{getElementById:id=>id==='checkoutReviewTotal'?review:root,querySelectorAll:()=>[cost]},
     get:()=>samsung,availability:productAvailability,imageUrl:()=>'',catalogCardEscape:x=>x,
     productMoney:(p,n=1)=>p.price*n,hasProductPrice:()=>true,salePrice:p=>p.price,money:String,
     renderCart:()=>form._renderSummary(),alert:x=>notices.push(x),save(){}};
@@ -75,9 +95,26 @@ test('real checkout summary blocks stale quantity and restores a valid total aft
   runInNewContext(app.slice(start,app.indexOf('const trackCheckoutStart',start)),ctx);
   assert.equal(submit.disabled,true);
   assert.match(root.innerHTML,/Такої кількості/);
+  assert.match(review.innerHTML,/Перевірте товари/);
+  assert.doesNotMatch(review.innerHTML,/data-delivery-cost/);
   minus.onclick();assert.equal(cart[0].quantity,2);assert.equal(submit.disabled,false);
   assert.match(root.innerHTML,/119998/);
+  assert.match(review.innerHTML,/Товари \(2\).*119998/);
+  assert.match(cost.textContent,/Безкоштовна/);
   plus.onclick();assert.equal(cart[0].quantity,2);assert.equal(notices.length,1);
+  ctx.salePrice=()=>25000;
+  form._renderSummary();
+  assert.match(review.innerHTML,/50000/);
+  assert.match(cost.textContent,/Безкоштовна/);
+  minus.onclick();
+  assert.match(review.innerHTML,/Товари \(1\).*25000/);
+  assert.match(cost.textContent,/тарифами/);
+  delivery.value='pickup';
+  runInNewContext('updateDeliveryCost()',ctx);
+  assert.match(cost.textContent,/Самовивіз/);
+  cart.length=0;form._renderSummary();
+  assert.equal(review.hidden,true);assert.equal(review.innerHTML,'');
+  assert.equal(submit.disabled,true);
 });
 
 test('submit guard stops invalid or missing items before a network request',async()=>{

@@ -1,0 +1,56 @@
+#checkoutSummary { scroll-margin-top: 130px }
+#checkoutSummary [role="status"], .checkout-delivery-cost {
+  margin: 0;
+  color: #465e78;
+  font-size: 13px;
+  line-height: 1.45;
+}
+#checkoutSummary [role="status"] { padding: 18px 0 }
+.checkout-item-info [role="alert"] {
+  display: block;
+  margin-top: 8px;
+  color: #9a3516;
+  line-height: 1.45;
+}
+.checkout-page .checkout-submit:disabled { opacity: .55; cursor: not-allowed }
+.checkout-mini-qty button:disabled { color: #8b99a8; cursor: default }
+#checkoutReviewTotal { display: none }
+
+/* At the single-column breakpoint the sidebar is above the form. */
+@media (max-width: 900px) {
+  #checkoutReviewTotal:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 20px;
+    padding: 14px 0 0;
+    border-top: 1px solid #dbe5f0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #18304d;
+    font-variant-numeric: tabular-nums;
+  }
+  #checkoutReviewTotal strong { font-size: 21px; text-align: right }
+  #checkoutReviewTotal small, #checkoutReviewTotal a { grid-column: 1 / -1 }
+  #checkoutReviewTotal small { color: #465e78; font-size: 13px; font-weight: 400 }
+  #checkoutReviewTotal a { color: #a03516; text-decoration: underline }
+  .checkout-page .checkout-mini-qty { height: auto; border-radius: 9px }
+  .checkout-page .checkout-mini-qty b { min-width: 34px; font-size: 14px }
+  .checkout-page .checkout-mini-qty button, .checkout-page .checkout-item-price button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 18px;
+    touch-action: manipulation;
+  }
+  .checkout-page .checkout-item-price button { color: #506880; font-size: 15px }
+  .checkout-page .checkout-item-info { overflow-wrap: anywhere }
+  .checkout-page .checkout-item-info > a { font-size: 13px }
+  .checkout-page .checkout-item-info > small { font-size: 12px }
+  .checkout-page .checkout-total { flex-wrap: wrap; row-gap: 5px }
+}
+@media (max-width: 480px) {
+  .checkout-page .checkout-item-editable { row-gap: 2px !important }
+  .checkout-page .checkout-item-price { min-width: 0; justify-content: space-between }
+}

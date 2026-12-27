@@ -1,3 +1,16 @@
+// Start from the catalogue's filtered results rather than reimplementing
+// the category, search, brand, promotion and specification filters here.
+export function catalogAlternatives(shown, visible, min, max, salePrice) {
+  const currentPage = new Set(visible.map(row => Number(row.id)));
+  const lower = Number(min) || 0;
+  const upper = max == null || max === '' ? Infinity : Number(max);
+  return shown.filter(product => {
+    if (currentPage.has(Number(product.id)) || !product.stock || product.parentProductId) return false;
+    const price = salePrice(product);
+    return price > 0 && price >= lower && price <= upper;
+  });
+}
+
 // A curated-looking selection from loaded live catalog data, not a popularity score.
 export function recommendedProducts(products,{currentId=null,allowedCategories=null,limit=4}={}) {
   const current=products.find(product=>Number(product.id)===Number(currentId));

@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {createClient} from '@supabase/supabase-js';
 import {createCategoryTree,visibleCategoryRows} from '../public/category-tree.js';
 import {canonicalCategorySlug,catalogCategoryScope} from '../public/catalog-category-scope.js';
-import {catalogSeoDetails,catalogHeadMarkup} from '../public/catalog-seo.js';
+import {catalogSeoDetails,catalogHeadMarkup,catalogPaginationMarkup} from '../public/catalog-seo.js';
 import {catalogCountLabel} from '../public/catalog-loading-state.js';
 import {htmlEscape as e,compactProductName,productImageUrl} from '../public/product-seo.js';
 
@@ -47,8 +47,7 @@ export function renderCatalogPage(template,data,storageOrigin){
     return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img src="'+e(image)+'" alt="'+e(item.name)+'" loading="lazy" style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
   }).join('');
   const pages=count===null?0:Math.ceil(count/details.state.size);
-  const pageLink=page=>{const url=new URL(details.canonical);if(page===1)url.searchParams.delete('page');else url.searchParams.set('page',page);return url.pathname+url.search;};
-  const pagination=pages>1?(details.state.page>1?'<a href="'+e(pageLink(details.state.page-1))+'">← Попередня</a>':'')+'<span>Сторінка '+details.state.page+' з '+pages+'</span>'+(details.state.page<pages?'<a href="'+e(pageLink(details.state.page+1))+'">Наступна →</a>':''):'';
+  const pagination=catalogPaginationMarkup(details,details.state.page,pages);
   return template.replace(/<title>[^]*?<\/title>/,()=>'<title>'+e(details.title)+'</title>')
     .replace('</head>',()=>catalogHeadMarkup(details)+'</head>')
     .replace(/<p class="breadcrumbs" id="catalogBreadcrumbs">[^]*?<\/p>/,()=>'<p class="breadcrumbs" id="catalogBreadcrumbs">'+crumbs+'</p>')

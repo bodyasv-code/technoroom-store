@@ -1,4 +1,4 @@
-import {catalogSeoDetails,updateCatalogSeo} from './catalog-seo.js?v=20261124-categories';
+import {catalogSeoDetails,updateCatalogSeo,catalogPaginationMarkup} from './catalog-seo.js?v=20261227-navigation';
 import {catalogCategoryScope,canonicalCategorySlug} from './catalog-category-scope.js?v=20261124-categories';
 import {readableText,compactProductName,productAvailability,selectProductForPage,productSeoDetails,updateProductSeo,productBreadcrumbMarkup} from './product-seo.js?v=20261127-price-request';
 import {availableStockQuantity} from './supplier-availability.js?v=20261110';
@@ -131,7 +131,7 @@ function promotionFor(product){
 function promotionByProductLink(product){for(const p of activePromotions){if(promotionProductIds.get(Number(p.id))?.has(Number(product.id)))return p}return null}
 function salePrice(product){return hasProductPrice(product.price)?discountedPrice(product.price,promotionFor(product)):0;}
 function productMoney(product,quantity=1){return formatProductPrice(salePrice(product)*quantity,money);}
-function card(product) { const promo=promotionFor(product)||promotionByProductLink(product),price=promo?Math.max(0,promo.discount_type==='percent'?Number(product.price)*(1-Number(promo.discount_value)/100):Number(product.price)-Number(promo.discount_value)):Number(product.price),badge=promo?'<span class="sale-badge">'+(promo.discount_type==='percent'?'-'+Number(promo.discount_value)+'%':'АКЦІЯ')+'</span>':'',promoName=promo?'<div class="promotion-name">🏷 Акція: <b>'+escapeHtml(promo.name||'Спеціальна пропозиція')+'</b></div>':''; return `<article class="product">${badge}<div class="product-image ${product.type}">${image(product)}</div>${promoName}<h3><a href="product.html?id=${product.id}">${product.name}</a></h3><p class="availability">${product.stock ? 'В наявності' : 'Немає в наявності'}</p><p>${product.description || ''}</p><div class="product-footer"><div>${promo?'<del class="old-price">'+money(product.price)+'</del>':''}<strong class="price">${money(price)}</strong></div><button class="add-button" data-add="${product.id}" ${product.stock ? '' : 'disabled'}>${product.stock ? 'У кошик' : 'Немає'}</button></div></article>`; }
+function card(product) { const promo=promotionFor(product)||promotionByProductLink(product),price=promo?Math.max(0,promo.discount_type==='percent'?Number(product.price)*(1-Number(promo.discount_value)/100):Number(product.price)-Number(promo.discount_value)):Number(product.price),badge=promo?'<span class="sale-badge">'+(promo.discount_type==='percent'?'-'+Number(promo.discount_value)+'%':'АКЦІЯ')+'</span>':'',promoName=promo?'<div class="promotion-name">🏷 Акція: <b>'+escapeHtml(promo.name||'Спеціальна пропозиція')+'</b></div>':''; return `<article class="product">${badge}<div class="product-image ${product.type}">${image(product)}</div>${promoName}<h3><a href="/product?id=${product.id}">${product.name}</a></h3><p class="availability">${product.stock ? 'В наявності' : 'Немає в наявності'}</p><p>${product.description || ''}</p><div class="product-footer"><div>${promo?'<del class="old-price">'+money(product.price)+'</del>':''}<strong class="price">${money(price)}</strong></div><button class="add-button" data-add="${product.id}" ${product.stock ? '' : 'disabled'}>${product.stock ? 'У кошик' : 'Немає'}</button></div></article>`; }
 // Card images are navigation links, not zoom controls. Detail-page zoom is
 // handled separately by the delegated .product-detail-visual listener below.
 function bind(root = document) { root.querySelectorAll('[data-add]').forEach((button) => button.onclick = () => add(button.dataset.add)); root.querySelectorAll('[data-inquiry]').forEach((button) => button.onclick = () => openInquiry(button.dataset.inquiry)); projectorComparison.refresh(); }
@@ -625,7 +625,7 @@ async function mountHomeBanners() {
       const copy=hero.querySelector('.home-hero-copy'), art=hero.querySelector('.home-projector-art');
       const renderBannerCopy=banner=>{
         const title=escapeHtml(banner.title||'TECHNOROOM'),subtitle=escapeHtml(banner.subtitle||''),button=escapeHtml(banner.button_text||'Переглянути');
-        return '<small>TECHNOROOM</small><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'<a href="'+escapeHtml(banner.link_url||'catalog.html')+'">'+button+' →</a>';
+        return '<small>TECHNOROOM</small><h2>'+title+'</h2>'+(subtitle?'<p>'+subtitle+'</p>':'')+'<a href="'+escapeHtml(banner.link_url||'catalog.html')+'">'+button+' →</a>';
       };
       const refreshBannerSize=sizeBannerSlides(hero,copy,activeBanners,renderBannerCopy);
       let bannerIndex=0;
@@ -814,8 +814,8 @@ renderCart = () => {
     if (!product) return `<div class="cart-item"><span role="alert">${issue}</span><button type="button" data-cart-remove="${index}">Видалити</button></div>`;
     const state=availability(product),src=imageUrl(product);return `
     <div class="cart-item cart-item-rich">
-      <a class="cart-thumb" href="product.html?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
-      <div class="cart-item-main"><a href="product.html?id=${product.id}" class="cart-item-name">${catalogCardEscape(product.name)}</a><span class="cart-item-stock">${state.label}</span><div class="cart-qty"><button type="button" data-cart-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><input type="number" min="1" max="99" value="${quantity}" data-cart-qty="${index}" aria-label="Кількість"><button type="button" data-cart-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
+      <a class="cart-thumb" href="/product?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
+      <div class="cart-item-main"><a href="/product?id=${product.id}" class="cart-item-name">${catalogCardEscape(product.name)}</a><span class="cart-item-stock">${state.label}</span><div class="cart-qty"><button type="button" data-cart-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><input type="number" min="1" max="99" value="${quantity}" data-cart-qty="${index}" aria-label="Кількість"><button type="button" data-cart-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="cart-item-side"><strong>${productMoney(product,quantity)}</strong><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><button type="button" class="cart-remove" data-cart-remove="${index}">Видалити</button></div>
     </div>`}).join(''):'<div class="cart-empty-state"><b>Кошик порожній</b><span>Додайте товари з каталогу</span><a href="catalog.html">Перейти до каталогу →</a></div>';
   const sum=items.reduce((acc,x)=>acc+(x.product?salePrice(x.product)*x.quantity:0),0);
@@ -916,18 +916,18 @@ card = (product) => {
     : '<button type="button" class="product-card-hover-buy" data-add="' + displayProduct.id + '" ' + (state.orderable ? '' : 'disabled') + '>' + (state.orderable ? '🛒 Купити' : state.button) + '</button>';
   const hoverPreview = `<aside class="product-card-hover-preview" aria-label="Швидкий перегляд товару">
     <span class="product-card-hover-code">Код товару: ${catalogCardEscape(displayProduct.sku || product.sku || '—')}</span>
-    <a class="product-card-hover-image" href="product.html?id=${product.id}" aria-label="Переглянути ${name}">${preview}</a>
-    <a class="product-card-hover-title" href="product.html?id=${product.id}">${name}</a>
+    <a class="product-card-hover-image" href="/product?id=${product.id}" aria-label="Переглянути ${name}">${preview}</a>
+    <a class="product-card-hover-title" href="/product?id=${product.id}">${name}</a>
     <span class="product-card-hover-payment">▣ <span>Безпечна<br>оплата</span></span>
     <span class="product-card-hover-review">◯ &nbsp; залишити відгук</span>
     <span class="product-card-hover-bottom"><span>${promotion ? '<del>' + money(displayProduct.price) + '</del>' : ''}<b>${formatProductPrice(currentPrice,money)}</b></span>${hoverAction}</span>
     ${previewSpecs ? '<ul>' + previewSpecs + '</ul>' : ''}
   </aside>`;
   return `<article class="product product-card">
-    ${promotionBadge}<a class="product-image ${product.type}" href="product.html?id=${product.id}" aria-label="Відкрити товар ${name}">${preview}</a>
+    ${promotionBadge}<a class="product-image ${product.type}" href="/product?id=${product.id}" aria-label="Відкрити товар ${name}">${preview}</a>
     <div class="product-card-content">
       <div class="product-card-meta"><span>${brand}</span><span class="availability">${state.label}</span></div>
-      <h3><a href="product.html?id=${product.id}">${name}</a></h3>${variantsNote}
+      <h3><a href="/product?id=${product.id}">${name}</a></h3>${variantsNote}
       ${promotion ? '<div class="promotion-name">🏷 Акція: <b>' + catalogCardEscape(promotion.name || 'Спеціальна пропозиція') + '</b></div>' : ''}
       <div class="product-footer"><div>${promotion ? '<del class="old-price">' + money(displayProduct.price) + '</del>' : ''}<strong class="price">${formatProductPrice(currentPrice,money)}</strong></div>${state.inquiry ? '<button class="add-button" data-inquiry="' + displayProduct.id + '">' + state.button + '</button>' : '<button class="add-button" data-add="' + displayProduct.id + '" ' + (state.orderable ? '' : 'disabled') + '>' + state.button + '</button>'}</div>
       ${isProjectorProduct(product)?comparisonButton(product):''}
@@ -1021,8 +1021,8 @@ checkout = () => {
     root.innerHTML=items.length?items.map(({product,quantity,index,issue})=>{
       if(!product)return `<div class="checkout-item"><span role="alert">${issue}</span><button type="button" data-checkout-remove="${index}">Видалити</button></div>`;
       const src=imageUrl(product);return `<div class="checkout-item checkout-item-editable">
-      <a class="checkout-item-thumb" href="product.html?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
-      <div class="checkout-item-info"><a href="product.html?id=${product.id}">${catalogCardEscape(product.name)}</a><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><div class="checkout-mini-qty"><button type="button" data-checkout-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><b>${quantity}</b><button type="button" data-checkout-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
+      <a class="checkout-item-thumb" href="/product?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
+      <div class="checkout-item-info"><a href="/product?id=${product.id}">${catalogCardEscape(product.name)}</a><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><div class="checkout-mini-qty"><button type="button" data-checkout-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><b>${quantity}</b><button type="button" data-checkout-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="checkout-item-price"><strong>${productMoney(product,quantity)}</strong><button type="button" data-checkout-remove="${index}" aria-label="Видалити">✕</button></div>
     </div>`}).join('')+`<div class="checkout-total"><span>Товари (${count})</span><strong>${totalLabel}</strong></div>${blocked?'':'<p class="checkout-delivery-cost" data-delivery-cost></p>'}`:'<div class="checkout-empty"><b>Кошик порожній</b><a href="catalog.html">Перейти до каталогу →</a></div>';
     updateDeliveryCost();
@@ -1280,7 +1280,7 @@ product = function () {
     if (!current || (availability(entry).orderable && !availability(current.entry).orderable)) labels.set(key, { entry, label });
   });
   labels.forEach((choice) => variantChoices.push(choice));
-  const variantMarkup = variantChoices.length ? '<div class="product-variants"><b>Оберіть варіант</b><div>'+variantChoices.map(({entry,label}) => '<a class="product-variant'+(Number(entry.id) === Number(item.id) ? ' is-selected' : '')+'" href="product.html?id='+baseItem.id+'&variant='+entry.id+'">'+safe(label)+'</a>').join('')+'</div></div>' : '';
+  const variantMarkup = variantChoices.length ? '<div class="product-variants"><b>Оберіть варіант</b><div>'+variantChoices.map(({entry,label}) => '<a class="product-variant'+(Number(entry.id) === Number(item.id) ? ' is-selected' : '')+'" href="/product?id='+baseItem.id+'&variant='+entry.id+'">'+safe(label)+'</a>').join('')+'</div></div>' : '';
   const related = products.filter((product) => !product.parentProductId && product.id !== baseItem.id && product.type === item.type).slice(0, 4);
   const renderProductGallery = (activePath = paths[0]) => {
     const source = galleryImageUrl(item, activePath);
@@ -1413,10 +1413,10 @@ const recommendationCard = product => {
   const brand = recommendationEscape(product.brand || 'TECHNOROOM');
   const availabilityLabel = availability(product).label;
   return '<article class="storefront-recommendation-card">'
-    + '<a class="storefront-recommendation-image" href="product.html?id=' + id + '" aria-label="Відкрити ' + name + '">' + recommendationImage(product) + '</a>'
+    + '<a class="storefront-recommendation-image" href="/product?id=' + id + '" aria-label="Відкрити ' + name + '">' + recommendationImage(product) + '</a>'
     + '<div class="storefront-recommendation-content">'
     + '<p class="storefront-recommendation-brand">' + brand + '</p>'
-    + '<a class="storefront-recommendation-name" href="product.html?id=' + id + '">' + name + '</a>'
+    + '<a class="storefront-recommendation-name" href="/product?id=' + id + '">' + name + '</a>'
     + '<div class="storefront-recommendation-meta"><span class="storefront-recommendation-price">' + productMoney(product) + '</span><span class="storefront-recommendation-stock">' + availabilityLabel + '</span></div>'
     + '</div></article>';
 };
@@ -2147,10 +2147,6 @@ catalog = function () {
     document.getElementById('resultCount').textContent = productsHydrating
       ? (catalogProductScope==='all'?'Завантажуємо решту каталогу…':'Завантажуємо решту товарів категорії…')
       : catalogLoadFailed ? 'Каталог завантажено не повністю. Оновіть сторінку для повторної спроби.' : catalogCountLabel(shown.length);
-    if (pagination) {
-      pagination.hidden = productsHydrating || catalogLoadFailed || pages <= 1;
-      pagination.innerHTML = !productsHydrating && !catalogLoadFailed && pages > 1 ? '<button type="button" data-catalog-page="prev" '+(page === 1 ? 'disabled' : '')+'>← Попередні</button><span>Сторінка '+page+' з '+pages+'</span><button type="button" data-catalog-page="next" '+(page === pages ? 'disabled' : '')+'>Наступні →</button>' : '';
-    }
     bind(root);
     if(!projectorCollectionPending){
       const url=catalogFilterUrl(location.href,{min:priceMin?.value||'0',max:price.value,brand:restoredBrand??brand.value,search:search.value,stock:stock.checked,sort:sort.value,size,page,specs:[...selectedScreenSpecifications].map(([id,values])=>[id,[...values]]),fluxMin:selectedLuminousFlux.min,fluxMax:selectedLuminousFlux.max});
@@ -2158,7 +2154,12 @@ catalog = function () {
       try{sessionStorage.setItem('technoroom-last-catalog-url',url.pathname+url.search)}catch{}
     }
     const seoCategory=storefrontCategories.find(entry=>entry.slug===canonicalCategorySlug(category));
-    updateCatalogSeo(document,catalogSeoDetails({category:seoCategory,params:new URLSearchParams(location.search),items:visible}));
+    const details=catalogSeoDetails({category:seoCategory,params:new URLSearchParams(location.search),items:visible});
+    updateCatalogSeo(document,details);
+    if (pagination) {
+      pagination.hidden = productsHydrating || catalogLoadFailed || pages <= 1;
+      pagination.innerHTML = pagination.hidden ? '' : catalogPaginationMarkup(details,page,pages);
+    }
   };
 
   root._catalogDraw = draw;
@@ -2247,7 +2248,8 @@ catalog = function () {
   [search, brand, stock, sort, pageSize].filter(Boolean).forEach((field) => field.addEventListener(field === stock || field === brand || field === sort || field === pageSize ? 'change' : 'input', () => { if(field===brand)restoredBrand=null;page = 1; draw(); }));
   pagination?.addEventListener('click', (event) => {
     const control = event.target.closest('[data-catalog-page]');
-    if (!control) return;
+    if (!control || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+    event.preventDefault();
     page += control.dataset.catalogPage === 'next' ? 1 : -1;
     draw();
     root.scrollIntoView({ behavior: 'smooth', block: 'start' });

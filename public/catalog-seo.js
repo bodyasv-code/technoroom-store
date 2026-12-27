@@ -28,3 +28,17 @@ export function updateCatalogSeo(doc,details){
   for(const [property,content]of Object.entries({'og:type':'website','og:title':details.heading,'og:description':details.description,'og:url':details.canonical}))set('meta[property="'+property+'"]','meta',{property,content});
   const schema=doc.getElementById('catalog-schema')||doc.createElement('script');schema.id='catalog-schema';schema.type='application/ld+json';schema.textContent=jsonForHtml(details.schema);if(!schema.parentNode)doc.head.append(schema);
 }
+
+// Keep local controls for filtered views to avoid exposing search terms in links.
+export function catalogPaginationMarkup(details,page,pages){
+  if(pages<=1)return '';
+  const control=(target,direction,label)=>{
+    const attr=' data-catalog-page="'+direction+'"';
+    if(target<1||target>pages)return '<button type="button" disabled>'+label+'</button>';
+    if(details.filtered)return '<button type="button"'+attr+'>'+label+'</button>';
+    const url=new URL(details.canonical);
+    if(target===1)url.searchParams.delete('page');else url.searchParams.set('page',target);
+    return '<a href="'+htmlEscape(url.pathname+url.search)+'"'+attr+'>'+label+'</a>';
+  };
+  return control(page-1,'prev','← Попередні')+'<span>Сторінка '+page+' з '+pages+'</span>'+control(page+1,'next','Наступні →');
+}

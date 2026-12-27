@@ -5,6 +5,30 @@ export const normalizeSearch = (value = '') => String(value).normalize('NFKC')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 const compact = value => normalizeSearch(value).replace(/ /g, '');
 
+// Product pages and scoped catalogues only have a subset of the inventory.
+// Keep the database prefilter permissive enough for the same compact model
+// and SKU matches that searchScore accepts locally.
+export function storeSearchFilter(query) {
+  const words = normalizeSearch(query).split(' ').filter(Boolean);
+  if (!words.length) return '';
+  const loose = word => {
+    // Only normalized letters and numbers enter the regex. Bound its size.
+    if (word.length < 2 || word.length > 64) return null;
+    return Array.from(word, ch => ch === 'е' ? '[еє]' : ch).join('[^[:alnum:]]*');
+  };
+  const alternatives = word => {
+    const list = ['name','sku','brand','description'].map(field => field + '.ilike.%' + word + '%');
+    const pattern = loose(word);
+    if (pattern) {
+      for (const field of ['sku','name']) list.push(field + '.imatch."' + pattern + '"');
+    }
+    return list.join(',');
+  };
+  if (words.length === 1) return alternatives(words[0]);
+  const clauses = words.map(word => 'or(' + alternatives(word) + ')');
+  return 'and(' + clauses.join(',') + ')';
+}
+
 export function searchScore(product, query) {
   const term = normalizeSearch(query);
   if (!term) return 0;
@@ -16,6 +40,7 @@ export function searchScore(product, query) {
   if (!exactCode && !term.split(' ').every(word => haystack.includes(word)
     || code.includes(word) || model.includes(word))) return -1;
   return (exactCode ? 1000 : 0) + (name === term ? 500 : 0)
+    + (wanted.length >= 4 && /\d/.test(wanted) && model.includes(wanted) ? 120 : 0)
     + (code && code.startsWith(wanted) ? 200 : 0)
     + (name.startsWith(term) ? 100 : 0)
     + term.split(' ').reduce((score, word) => score + (name.includes(word) ? 30 : 0)

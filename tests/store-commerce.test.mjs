@@ -1,3 +1,4 @@
+import {quantityIssue,cartRowsForDisplay} from '../public/cart-quantity.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
@@ -35,15 +36,15 @@ assert.ok(start>0&&end>start);
 const addStart=app.indexOf('add = (id) => {'),addEnd=app.indexOf('\n};',addStart);
 const addSource=app.slice(addStart,addEnd+2).replace(/^add = /,'');
 const cart=[],added=[];let saved=0;
-const add=runInNewContext('('+addSource+')',{get:()=>({id:42,price:100}),availability:()=>({orderable:true}),cart,save:()=>saved++,renderCart:()=>{throw Error('simulated UI failure');},reportCommerce:(name,detail)=>added.push({name,payload:normalizeCommerce(name,detail)}),commerceItems,salePrice:p=>p.price});
+const add=runInNewContext('('+addSource+')',{document:{getElementById:()=>null},quantityIssue,get:()=>({id:42,price:100,stockQuantity:2}),availability:()=>({orderable:true}),cart,save:()=>saved++,renderCart:()=>{throw Error('simulated UI failure');},reportCommerce:(name,detail)=>added.push({name,payload:normalizeCommerce(name,detail)}),commerceItems,salePrice:p=>p.price});
 assert.throws(()=>add(42),/simulated UI failure/);
 assert.equal(saved,1);assert.equal(cart[0].quantity,1);assert.equal(added[0].name,'add_to_cart');assert.equal(added[0].payload.items[0].quantity,1);
 assert.throws(()=>add(42),/simulated UI failure/);assert.equal(cart[0].quantity,2);assert.equal(added[1].payload.items[0].quantity,1);
 const handlerSource=app.slice(start,end+5).trim().replace(/^form.onsubmit = /,'').replace(/;$/,'');
 async function submit({ok=true,result={orderId:567},jsonError=false}={}){
-  const product={id:42,price:100.25},cart=[{productId:42,quantity:2}],events=[],button={},notice={hidden:true,scrollIntoView(){}},requests=[];
+  const product={id:42,price:100.25,stockQuantity:2},cart=[{productId:42,quantity:2}],events=[],button={},notice={hidden:true,scrollIntoView(){}},requests=[];
   const form={querySelector:()=>button,querySelectorAll:()=>[],elements:{}};
-  const scope={cart,get:()=>product,availability:()=>({orderable:true}),commerceItems,salePrice:p=>p.price,reportCommerce:(name,detail)=>{const value=normalizeCommerce(name,detail);if(value)events.push({name,value});},FormData:class{*[Symbol.iterator](){yield ['name','Private Buyer'];yield ['phone','Private Phone'];yield ['consent','on'];}},form,fetch:async(url,options)=>{requests.push({url,options});return {ok,json:async()=>{if(jsonError)throw Error('bad json');return result;}};},localStorage:{removeItem(){}},renderCart(){},document:{getElementById:()=>notice},alert(){}};
+  const scope={cartRowsForDisplay,cart,get:()=>product,availability:()=>({orderable:true}),commerceItems,salePrice:p=>p.price,reportCommerce:(name,detail)=>{const value=normalizeCommerce(name,detail);if(value)events.push({name,value});},FormData:class{*[Symbol.iterator](){yield ['name','Private Buyer'];yield ['phone','Private Phone'];yield ['consent','on'];}},form,fetch:async(url,options)=>{requests.push({url,options});return {ok,json:async()=>{if(jsonError)throw Error('bad json');return result;}};},localStorage:{removeItem(){}},renderCart(){},document:{getElementById:()=>notice},alert(){}};
   const handler=runInNewContext('('+handlerSource+')',scope);
   await handler({preventDefault(){}});
   return {events,cart,notice,requests};

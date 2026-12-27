@@ -23,9 +23,10 @@ import {orderSpecificationEntries} from './specification-order.js?v=20261013-pri
 import {isPrinterDevice, printerDisplayEntries} from './printer-display.js?v=20261017-customer-content';
 import {catalogResultState} from './catalog-loading-state.js?v=20261013-catalog-loading';
 import {catalogRequestScope, catalogCacheKey, mergeCatalogRows, applyCatalogScope, cartProductIds} from './catalog-scope.js?v=20261013-cart-ids';
-import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice,PRICE_ON_REQUEST} from './store-pricing.js?v=20261127-price-request';
+import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice} from './store-pricing.js?v=20261127-price-request';
 import {formatCheckoutPhone, validCheckoutPhone} from './checkout-phone.js?v=20261013-checkout-usability';
-import {attachStoreSearch, searchScore, normalizeSearch} from './store-search.js?v=20261127-price-request';
+import {attachStoreSearch, searchScore, storeSearchFilter} from './store-search.js?v=20261227-compact';
+import {restoreCart, quantityIssue, cartRowsForDisplay, changeQuantity} from './cart-quantity.js';
 import {resolveProjectorSpecifications, isProjectorProduct, normalizeProjectorLightSource, projectorResolutionLabel, projectorResolutionFilterValue, compareProjectorResolutions} from './projector-specs.js?v=20261013-spec-colons';
 import {normalizeSpecificationEntries, normalizeSpecifications} from './specification-normalization.js?v=20261017-customer-content';
 import {hasSpecificationCode} from './specification-values.js?v=20261028-semicolons';
@@ -80,7 +81,7 @@ const restoreScrollPosition = () => {
   requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top, left: 0, behavior: 'auto' })));
 };
 window.addEventListener('pagehide', rememberScrollPosition);
-const cart = JSON.parse(localStorage.getItem('technoroom-cart') || '[]');
+const cart = restoreCart(localStorage.getItem('technoroom-cart'));
 const money = (value) => `${new Intl.NumberFormat('uk-UA').format(value)} ₴`;
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 // Це не категорії товару, а незалежні властивості. Тому, наприклад,
@@ -425,15 +426,13 @@ function mount() { renderCart(); home(); catalog(); product(); checkout(); refre
 const storeProductFromRow = (rawItem) => { const item=applyCustomerProductPolicy(rawItem); return ({ id: item.id, sku: readableText(item.sku), name: compactProductName(item.name, item.sku, item.brand), descriptionContent:item.description, description: readableText(String(item.description||'').replace(/<!--technoroom-rich-text:v1-->/g,'').replace(/<[^>]*>/g,' ')), price: Number(item.price), type: item.category, brand: readableText(item.brand), brand_id:item.brand_id, parentProductId:item.parent_product_id, variantLabel:readableText(item.variant_label), specifications: isProjectorProduct(item)?resolveProjectorSpecifications(item):normalizeSpecifications(item.specifications), availabilityStatus: item.availability_status, supplierStockUncertain:item.supplier_stock_uncertain, stockQuantity: availableStockQuantity(item), stock: availableStockQuantity(item) > 0, image: item.image_path, imagePaths: item.image_paths, createdAt:item.created_at }); };
 
 async function lookupStoreSearch(query) {
-  if (!isProductPage && !productsHydrating && catalogProductScope==='all') return null;
+  if (!isProductPage && productsLoaded && !productsHydrating && !catalogLoadFailed && catalogProductScope==='all') return null;
   let request = supabase.from('products')
     .select('id,sku,name,brand,price,description,category,image_path,in_stock,stock_quantity,availability_status,supplier_available_quantity,supplier_stock_uncertain')
     .eq('is_active', true).is('parent_product_id', null);
-  const words = normalizeSearch(query).split(' ').filter(Boolean);
-  const clauses = words.map(word => 'or(' + ['name','sku','brand','description']
-    .map(field => field + '.ilike.%' + word + '%').join(',') + ')');
-  const modelPattern = '%' + words.join('%') + '%';
-  request = request.or('sku.ilike.' + modelPattern + ',name.ilike.' + modelPattern + ',and(' + clauses.join(',') + ')');
+  const filter = storeSearchFilter(query);
+  if (!filter) return [];
+  request = request.or(filter);
   const {data,error} = await request.limit(100);
   if (error) throw error;
   return (data || []).map(storeProductFromRow);
@@ -553,7 +552,7 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   const cachedRows = await readStorefrontProductCache(catalogProductScope);
   if (cachedRows) {
     const cartResult=await cartRowsPromise;if(cartResult.error)throw cartResult.error;
-    products = mergeCatalogRows(cachedRows,cartResult.data||[]).map(storeProductFromRow);
+    products = mergeCatalogRows(cachedRows.filter(row=>!cartIds.includes(Number(row.id))),cartResult.data||[]).map(storeProductFromRow);
     await loadActivePromotions();
     productsLoaded = true;
     renderedFromCache = true;
@@ -779,11 +778,14 @@ add = (id) => {
   const item = get(id);
 
   if (!item || !availability(item).orderable) return;
+  if (document.getElementById('checkoutForm')?._submitting) return;
 
   const existing = cart.find(
     entry => Number(entry.productId) === Number(id)
   );
 
+  const issue = quantityIssue(item, (existing?.quantity ?? 0) + 1);
+  if (issue) return alert(issue);
   if (existing) {
     existing.quantity += 1;
   } else {
@@ -798,17 +800,28 @@ add = (id) => {
   renderCart();
 };
 renderCart = () => {
+  document.getElementById('checkoutForm')?._renderSummary?.();
   const count=document.getElementById('cartCount'),root=document.getElementById('cartItems'),total=document.getElementById('cartTotal'),checkoutButton=document.getElementById('checkoutButton');
   const quantityTotal=cart.reduce((sum,e)=>sum+Number(e.quantity||1),0); if(count)count.textContent=quantityTotal; if(!root)return;
-  const items=cart.map((entry,index)=>({product:get(Number(entry.productId??entry)),quantity:Number(entry.quantity||1),index})).filter(x=>x.product);
-  root.innerHTML=items.length?items.map(({product,quantity,index})=>{const state=availability(product),src=imageUrl(product);return `
+  const items=cartRowsForDisplay(cart,get,availability);
+  root.innerHTML=items.length?items.map(({product,quantity,index,issue})=>{
+    if (!product) return `<div class="cart-item"><span role="alert">${issue}</span><button type="button" data-cart-remove="${index}">Видалити</button></div>`;
+    const state=availability(product),src=imageUrl(product);return `
     <div class="cart-item cart-item-rich">
       <a class="cart-thumb" href="product.html?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
-      <div class="cart-item-main"><a href="product.html?id=${product.id}" class="cart-item-name">${catalogCardEscape(product.name)}</a><span class="cart-item-stock">${state.label}</span><div class="cart-qty"><button type="button" data-cart-minus="${index}" aria-label="Зменшити">−</button><input type="number" min="1" max="99" value="${quantity}" data-cart-qty="${index}"><button type="button" data-cart-plus="${index}" aria-label="Збільшити">+</button></div></div>
+      <div class="cart-item-main"><a href="product.html?id=${product.id}" class="cart-item-name">${catalogCardEscape(product.name)}</a><span class="cart-item-stock">${state.label}</span><div class="cart-qty"><button type="button" data-cart-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><input type="number" min="1" max="99" value="${quantity}" data-cart-qty="${index}" aria-label="Кількість"><button type="button" data-cart-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="cart-item-side"><strong>${productMoney(product,quantity)}</strong><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><button type="button" class="cart-remove" data-cart-remove="${index}">Видалити</button></div>
     </div>`}).join(''):'<div class="cart-empty-state"><b>Кошик порожній</b><span>Додайте товари з каталогу</span><a href="catalog.html">Перейти до каталогу →</a></div>';
-  const sum=items.reduce((acc,x)=>acc+salePrice(x.product)*x.quantity,0); if(total)total.textContent=items.some(x=>!hasProductPrice(salePrice(x.product)))?PRICE_ON_REQUEST:money(sum); if(checkoutButton)checkoutButton.disabled=!items.length||items.some(x=>!availability(x.product).orderable);
-  const updateQty=(i,q)=>{if(!cart[i])return;cart[i].quantity=Math.max(1,Math.min(99,Number(q)||1));save();renderCart()};
+  const sum=items.reduce((acc,x)=>acc+(x.product?salePrice(x.product)*x.quantity:0),0);
+  if(total)total.textContent=items.some(x=>x.issue)?'Перевірте кошик':money(sum);
+  if(checkoutButton)checkoutButton.disabled=!items.length||items.some(x=>x.issue);
+  const updateQty=(i,q)=>{
+    if(!cart[i])return;
+    const issue=changeQuantity(cart[i],items[i].product,Number(q));
+    if(issue) alert(issue);
+    else save();
+    renderCart();
+  };
   root.querySelectorAll('[data-cart-minus]').forEach(b=>b.onclick=()=>updateQty(Number(b.dataset.cartMinus),Number(cart[Number(b.dataset.cartMinus)]?.quantity||1)-1));
   root.querySelectorAll('[data-cart-plus]').forEach(b=>b.onclick=()=>updateQty(Number(b.dataset.cartPlus),Number(cart[Number(b.dataset.cartPlus)]?.quantity||1)+1));
   root.querySelectorAll('[data-cart-qty]').forEach(input=>input.onchange=()=>updateQty(Number(input.dataset.cartQty),input.value));
@@ -978,24 +991,36 @@ checkout = () => {
   if (!form) return;
 
   const root=document.getElementById('checkoutSummary');
+  const submit=form.querySelector('button[type="submit"]');
   const renderSummary=()=>{
-    const items=cart.map((entry,index)=>({product:get(Number(entry.productId)),quantity:Number(entry.quantity||1),index})).filter(x=>x.product);
-    const total=items.reduce((sum,x)=>sum+salePrice(x.product)*x.quantity,0);
-    const totalLabel=items.some(x=>!hasProductPrice(salePrice(x.product)))?PRICE_ON_REQUEST:money(total);
-    root.innerHTML=items.length?items.map(({product,quantity,index})=>{const src=imageUrl(product);return `<div class="checkout-item checkout-item-editable">
+    if(form._submitting)return;
+    const items=cartRowsForDisplay(cart,get,availability);
+    const blocked=items.some(x=>x.issue);
+    submit.disabled=!items.length||blocked;
+    const totalLabel=blocked?'Перевірте кошик':money(items.reduce((sum,x)=>sum+salePrice(x.product)*x.quantity,0));
+    root.innerHTML=items.length?items.map(({product,quantity,index,issue})=>{
+      if(!product)return `<div class="checkout-item"><span role="alert">${issue}</span><button type="button" data-checkout-remove="${index}">Видалити</button></div>`;
+      const src=imageUrl(product);return `<div class="checkout-item checkout-item-editable">
       <a class="checkout-item-thumb" href="product.html?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
-      <div class="checkout-item-info"><a href="product.html?id=${product.id}">${catalogCardEscape(product.name)}</a><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><div class="checkout-mini-qty"><button type="button" data-checkout-minus="${index}">−</button><b>${quantity}</b><button type="button" data-checkout-plus="${index}">+</button></div></div>
+      <div class="checkout-item-info"><a href="product.html?id=${product.id}">${catalogCardEscape(product.name)}</a><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><div class="checkout-mini-qty"><button type="button" data-checkout-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><b>${quantity}</b><button type="button" data-checkout-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="checkout-item-price"><strong>${productMoney(product,quantity)}</strong><button type="button" data-checkout-remove="${index}" aria-label="Видалити">✕</button></div>
     </div>`}).join('')+`<div class="checkout-summary-count"><span>Товари (${items.reduce((n,x)=>n+x.quantity,0)})</span><b>${totalLabel}</b></div><div class="checkout-total"><span>До сплати</span><strong>${totalLabel}</strong></div>`:'<div class="checkout-empty"><b>Кошик порожній</b><a href="catalog.html">Перейти до каталогу →</a></div>';
-    const setQty=(i,q)=>{if(!cart[i])return;cart[i].quantity=Math.max(1,Math.min(99,q));save();renderCart();renderSummary()};
+    const setQty=(i,q)=>{
+      if(!cart[i]||form._submitting)return;
+      const issue=changeQuantity(cart[i],items[i].product,q);
+      if(issue)return alert(issue);
+      save();
+      renderCart();
+    };
     root.querySelectorAll('[data-checkout-minus]').forEach(b=>b.onclick=()=>setQty(+b.dataset.checkoutMinus,Number(cart[+b.dataset.checkoutMinus].quantity||1)-1));
     root.querySelectorAll('[data-checkout-plus]').forEach(b=>b.onclick=()=>setQty(+b.dataset.checkoutPlus,Number(cart[+b.dataset.checkoutPlus].quantity||1)+1));
-    root.querySelectorAll('[data-checkout-remove]').forEach(b=>b.onclick=()=>{cart.splice(+b.dataset.checkoutRemove,1);save();renderCart();renderSummary()});
+    root.querySelectorAll('[data-checkout-remove]').forEach(b=>b.onclick=()=>{if(!form._submitting){cart.splice(+b.dataset.checkoutRemove,1);save();renderCart()}});
   };
+  form._renderSummary=renderSummary;
   renderSummary();
   const trackCheckoutStart=()=>{
-    const rows=cart.map(entry=>({product:get(Number(entry.productId)),quantity:Number(entry.quantity||1)}));
-    if(rows.length&&rows.every(row=>row.product&&availability(row.product).orderable))reportCommerce('begin_checkout',{items:commerceItems(rows,salePrice)});
+    const rows=cartRowsForDisplay(cart,get,availability);
+    if(rows.length&&rows.every(row=>!row.issue))reportCommerce('begin_checkout',{items:commerceItems(rows,salePrice)});
   };
   trackCheckoutStart();
   // Hydration may call checkout again; retain only the newest callback.
@@ -1027,9 +1052,11 @@ checkout = () => {
 
     event.preventDefault();
 
-    const currentItems=cart.map(entry=>({product:get(Number(entry.productId)),quantity:Number(entry.quantity||1)})).filter(x=>x.product);
+    if(form._submitting)return;
+    const currentItems=cartRowsForDisplay(cart,get,availability);
     if (!currentItems.length) return alert('Кошик порожній.');
-    if (currentItems.some(item=>!availability(item.product).orderable)) return alert('У кошику є недоступний товар.');
+    const invalid=currentItems.find(item=>item.issue);
+    if(invalid)return alert(invalid.issue);
     const analyticsItems=commerceItems(currentItems,salePrice);
 
     const data =
@@ -1040,8 +1067,9 @@ checkout = () => {
     if(data.paymentMethod==='card')return alert('Онлайн-оплата тимчасово недоступна. Оберіть оплату при отриманні або за рахунком.');
 
     const button =
-      form.querySelector('button');
+      form.querySelector('button[type="submit"]');
 
+    form._submitting=true;
     button.disabled = true;
 
     try {
@@ -1088,6 +1116,10 @@ checkout = () => {
 
       if (!response.ok) {
         const result=await response.json().catch(()=>({}));
+        if (result.code==='STOCK_CHANGED') {
+          const row=currentItems.find(x=>Number(x.product.id)===Number(result.productId));
+          if(row) throw new Error(row.product.name + ' — ' + result.error);
+        }
         throw new Error(result.error||'Не вдалося створити замовлення. Спробуйте ще раз.');
       }
 
@@ -1114,8 +1146,8 @@ checkout = () => {
 
     } catch (error) {
 
+      form._submitting=false;
       button.disabled = false;
-
       alert(error.message || 'Не вдалося створити замовлення. Спробуйте ще раз.');
 
     }

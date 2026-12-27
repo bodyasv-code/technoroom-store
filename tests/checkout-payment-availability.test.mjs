@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {cartRowsForDisplay} from '../public/cart-quantity.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
@@ -18,6 +19,6 @@ test('unavailable card method is disabled in the first HTML; stale form submissi
   assert.match(html,/Карткою онлайн<\/b><small>Тимчасово недоступна/);
   const start=app.lastIndexOf('  form.onsubmit = async (event) => {'),end=app.indexOf('\n  };\n\n};',start);
   const source=app.slice(start,end+5).trim().replace(/^form.onsubmit = /,'').replace(/;$/,'');let requests=0,notice='';
-  const handler=runInNewContext('('+source+')',{cart:[{productId:1,quantity:1}],get:()=>({id:1}),availability:()=>({orderable:true}),commerceItems:()=>[],salePrice:()=>100,FormData:class{*[Symbol.iterator](){yield ['paymentMethod','card'];}},form:{querySelector:()=>({})},fetch:()=>requests++,alert:value=>notice=value});
+  const handler=runInNewContext('('+source+')',{cartRowsForDisplay,cart:[{productId:1,quantity:1}],get:()=>({id:1,stockQuantity:1}),availability:()=>({orderable:true}),commerceItems:()=>[],salePrice:()=>100,FormData:class{*[Symbol.iterator](){yield ['paymentMethod','card'];}},form:{querySelector:()=>({})},fetch:()=>requests++,alert:value=>notice=value});
   await handler({preventDefault(){}});assert.equal(requests,0);assert.match(notice,/Онлайн-оплата тимчасово недоступна/);
 });

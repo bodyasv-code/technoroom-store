@@ -16,14 +16,22 @@ export default async function handler(request, response) {
 
   let payload;
   try { payload=normalizeOrder(request.body ?? {}); } catch {
-    return response.status(400).json({ error: 'Invalid order data' });
+    return response.status(400).json({ error: 'Перевірте дані замовлення й кількість товарів.' });
   }
   const { data: orderId, error } = await supabase.rpc('create_store_order_v2', {p_payload:payload});
 
   if (error) {
     if (/Price changed/i.test(error.message||'')) return response.status(409).json({error:'Ціна товару змінилася. Оновіть сторінку й перевірте суму.'});
     const unavailable = /unavailable/i.test(error.message || '');
-    return response.status(unavailable ? 409 : 500).json({ error: unavailable ? 'One or more items are unavailable' : 'Unable to create order' });
+    if (unavailable) {
+      const id = Number(error.message.match(/Product (\d+) is unavailable/i)?.[1]);
+      const item = payload.items.find(row => row.productId === id);
+      return response.status(409).json({
+        code: 'STOCK_CHANGED', productId: item?.productId,
+        error: 'Наявність змінилася. Зменште кількість або видаліть недоступний товар.'
+      });
+    }
+    return response.status(500).json({ error: 'Не вдалося створити замовлення. Спробуйте ще раз.' });
   }
   // An email outage must never turn a saved order into an error and cause duplicates.
   let notification;

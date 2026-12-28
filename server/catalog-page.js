@@ -1,3 +1,4 @@
+import {previewAttributes} from '../public/storefront-images.js';
 import {readFile} from 'node:fs/promises';
 import {createClient} from '@supabase/supabase-js';
 import {createCategoryTree,visibleCategoryRows} from '../public/category-tree.js';
@@ -44,7 +45,7 @@ export function renderCatalogPage(template,data,storageOrigin){
   const navigation=children.length?'<nav id="catalogSubcategories" class="catalog-subcategories" aria-label="Підкатегорії">'+children.map(row=>'<a href="/catalog?category='+encodeURIComponent(row.slug)+'">'+e(row.name)+' →</a>').join('')+'</nav>':'';
   const cards=items.map(item=>{
     const image=productImageUrl(item,storageOrigin),href='/product?id='+item.id;
-    return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img src="'+e(image)+'" alt="'+e(item.name)+'" loading="lazy" style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
+    return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img '+previewAttributes(image,'card',e)+' decoding="async" alt="'+e(item.name)+'" loading="lazy" style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
   }).join('');
   const pages=count===null?0:Math.ceil(count/details.state.size);
   const pagination=catalogPaginationMarkup(details,details.state.page,pages);

@@ -1,3 +1,5 @@
+import {previewAttributes} from './storefront-images.js?v=20261227-speed';
+import {loadStorefrontSelection} from './storefront-selection.js?v=20261227-speed';
 import {catalogSeoDetails,updateCatalogSeo,catalogPaginationMarkup} from './catalog-seo.js?v=20261227-navigation';
 import {catalogCategoryScope,canonicalCategorySlug} from './catalog-category-scope.js?v=20261124-categories';
 import {readableText,compactProductName,productAvailability,selectProductForPage,productSeoDetails,updateProductSeo,productBreadcrumbMarkup} from './product-seo.js?v=20261127-price-request';
@@ -153,7 +155,10 @@ async function loadHomeSaleProducts(initialProducts) {
     console.warn('Не вдалося завантажити товари акції', results.find((result) => result.error)?.error);
     return initialProducts.filter((product) => promotionFor(product) || promotionByProductLink(product));
   }
-  const merged = [...initialProducts, ...results.flatMap((result) => (result.data || []).map(storeProductFromRow))];
+  const saleRows=results.flatMap(result=>result.data||[]).map(storeProductFromRow);
+  // Items outside the home selection must also resolve when added to the cart.
+  products=mergeCatalogRows(products,saleRows.filter(row=>!get(row.id)));
+  const merged = [...initialProducts,...saleRows];
   const unique = [...new Map(merged.map((product) => [Number(product.id), product])).values()];
   return unique.filter((product) => promotionFor(product) || promotionByProductLink(product));
 }
@@ -185,10 +190,6 @@ async function home() {
   document.getElementById('homeApplyFilters').onclick=render; document.getElementById('homeSideSearchGo').onclick=render; q.onkeydown=e=>{if(e.key==='Enter')render()}; [brand,stock,sort].forEach(x=>x.onchange=render);
   document.getElementById('homeClearFilters').onclick=()=>{q.value='';brand.value='';minI.value=minR.value=0;maxI.value=maxR.value=rangeMax;stock.checked=false;sort.value='popular';render()};
   sync('render');render();
-  attachStoreSearch(document.getElementById('homeSearch'), document.getElementById('homeSearchGo'), {
-    products:()=>products, escape:escapeHtml, image:imageUrl, price:money, availability, text:readableText,
-    categories:()=>cats, lookup:lookupStoreSearch,
-  });
 }
 const normalizeStoreSearch=(v='')=>String(v).toLowerCase().replace(/['’\-_/.,()]+/g,' ').replace(/\s+/g,' ').trim();
 function categoryMatch(product, category) { return product.type === category || (categoryChildren.get(category) || []).includes(product.type); }
@@ -427,7 +428,7 @@ function mount() { renderCart(); home(); catalog(); product(); checkout(); refre
 const storeProductFromRow = (rawItem) => { const item=applyCustomerProductPolicy(rawItem); return ({ id: item.id, sku: readableText(item.sku), name: compactProductName(item.name, item.sku, item.brand), descriptionContent:item.description, description: readableText(String(item.description||'').replace(/<!--technoroom-rich-text:v1-->/g,'').replace(/<[^>]*>/g,' ')), price: Number(item.price), type: item.category, brand: readableText(item.brand), brand_id:item.brand_id, parentProductId:item.parent_product_id, variantLabel:readableText(item.variant_label), specifications: isProjectorProduct(item)?resolveProjectorSpecifications(item):normalizeSpecifications(item.specifications), availabilityStatus: item.availability_status, supplierStockUncertain:item.supplier_stock_uncertain, stockQuantity: availableStockQuantity(item), stock: availableStockQuantity(item) > 0, image: item.image_path, imagePaths: item.image_paths, createdAt:item.created_at }); };
 
 async function lookupStoreSearch(query) {
-  if (!isProductPage && productsLoaded && !productsHydrating && !catalogLoadFailed && catalogProductScope==='all') return null;
+  if (document.getElementById('catalogGrid') && productsLoaded && !productsHydrating && !catalogLoadFailed && catalogProductScope==='all') return null;
   let request = supabase.from('products')
     .select('id,sku,name,brand,price,description,category,image_path,in_stock,stock_quantity,availability_status,supplier_available_quantity,supplier_stock_uncertain')
     .eq('is_active', true).is('parent_product_id', null);
@@ -548,6 +549,15 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   }
   catalogProductScope=catalogRequestScope(location.search,Boolean(document.getElementById('catalogGrid')));
   const catalogColumns = 'id,sku,name,description,price,category,brand,brand_id,parent_product_id,variant_label,specifications,availability_status,supplier_available_quantity,supplier_stock_uncertain,stock_quantity,in_stock,image_path,created_at';
+  const checkoutPage=Boolean(document.getElementById('checkoutForm'));
+  if(!document.getElementById('catalogGrid') && (checkoutPage || document.getElementById('productGrid'))){
+    const [selection]=await Promise.all([
+      loadStorefrontSelection(supabase,{columns:catalogColumns,cart,recentIds:readRecentlyViewed(),checkout:checkoutPage}),
+      loadActivePromotions()
+    ]);
+    products=selection.map(storeProductFromRow);
+    return;
+  }
   const cartIds=cartProductIds(cart);
   const cartRowsPromise=cartIds.length ? supabase.from('products').select(catalogColumns).in('id',cartIds).eq('is_active',true) : Promise.resolve({data:[],error:null});
   const cachedRows = await readStorefrontProductCache(catalogProductScope);
@@ -613,7 +623,7 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   }
 } finally { if (!renderedFromCache && !renderedFirstScreen) { productsLoaded = true; productsHydrating = false; mount(); } } }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadProducts, { once: true });
-else loadProducts();
+else queueMicrotask(loadProducts);
 
 async function mountHomeBanners() {
   if (!document.querySelector('.home-hero')) return;
@@ -645,7 +655,7 @@ async function mountHomeBanners() {
         if(!bannerVisual){bannerVisual=document.createElement('a');bannerVisual.className='home-banner-visual';hero.append(bannerVisual)}
         bannerVisual.hidden=!banner.image_url;
         bannerVisual.href=banner.link_url||'catalog.html';
-        bannerVisual.innerHTML=banner.image_url?'<img src="'+escapeHtml(banner.image_url)+'" alt="'+escapeHtml(banner.title||'Банер TECHNOROOM')+'">':'';
+        bannerVisual.innerHTML=banner.image_url?'<img '+previewAttributes(banner.image_url,'banner',escapeHtml)+' fetchpriority="high" alt="'+escapeHtml(banner.title||'Банер TECHNOROOM')+'">':'';
         if(art) art.style.display=banner.image_url?'none':'';
         refreshBannerSize();
         hero.querySelectorAll('[data-banner-dot]').forEach((dot,position)=>dot.classList.toggle('is-active',position===bannerIndex));
@@ -900,7 +910,7 @@ card = (product) => {
   const brand = catalogCardEscape(product.brand || 'TECHNOROOM');
   const source = imageUrl(product) || imageUrl(displayProduct);
   const preview = source
-    ? `<img src="${source}" alt="${name}" loading="lazy" draggable="false">`
+    ? `<img ${previewAttributes(source,"card",catalogCardEscape)} alt="${name}" loading="lazy" decoding="async" draggable="false">`
     : '<div class="product-placeholder"><span>Фото товару<br>з’явиться незабаром</span></div>';
 
   const currentPrice = salePrice(displayProduct);
@@ -1217,7 +1227,7 @@ product = function () {
   const renderProductGallery = (activePath = paths[0]) => {
     const source = galleryImageUrl(item, activePath);
     const thumbs = paths.length > 1
-      ? '<div class="product-gallery-thumbs" aria-label="Інші фото товару">' + paths.map((path, index) =>           '<button class="product-gallery-thumb ' + (path === activePath ? 'is-active' : '') + '" type="button" data-gallery-path="' + encodeURIComponent(path) + '" aria-label="Фото ' + (index + 1) + '">' +             '<img src="' + galleryImageUrl(item, path) + '" alt="' + item.name + ' — фото ' + (index + 1) + '" draggable="false">' +           '</button>').join('') + '</div>'
+      ? '<div class="product-gallery-thumbs" aria-label="Інші фото товару">' + paths.map((path, index) =>           '<button class="product-gallery-thumb ' + (path === activePath ? 'is-active' : '') + '" type="button" data-gallery-path="' + encodeURIComponent(path) + '" aria-label="Фото ' + (index + 1) + '">' +             '<img ' + previewAttributes(galleryImageUrl(item, path),'thumbnail',catalogCardEscape) + ' loading="lazy" decoding="async" alt="' + item.name + ' — фото ' + (index + 1) + '" draggable="false">' +           '</button>').join('') + '</div>'
       : '';
     root.innerHTML =       '<div class="product-detail-visual ' + item.type + '"><div class="product-image ' + item.type + '">' + (source ? '<img src="' + source + '" alt="' + item.name + '" draggable="false">' : '') + '</div>' + thumbs + '</div>' +       '<div class="product-detail-copy"><p class="eyebrow">' + item.brand + '</p><h1>' + item.name + '</h1><p class="product-detail-description">' + item.description + '</p><p class="stock ' + (item.inStock ? '' : 'out') + '">' + (item.inStock ? 'В наявності' : 'Під замовлення') + '</p><p class="product-price">' + money(salePrice(item)) + '</p><div class="product-actions"><button class="btn btn-primary" data-add="' + item.id + '">Додати в кошик</button><a class="btn btn-outline" href="catalog.html">До каталогу</a></div><dl class="specs">' + Object.entries(item.specs || {}).map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + value + '</dd></div>').join('') + '</dl></div>';
     bind(root);
@@ -1285,7 +1295,7 @@ product = function () {
   const renderProductGallery = (activePath = paths[0]) => {
     const source = galleryImageUrl(item, activePath);
     const thumbs = paths.length > 1
-      ? '<div class="product-gallery-thumbs" aria-label="Інші фото товару">' + paths.map((path, index) => '<button class="product-gallery-thumb ' + (path === activePath ? 'is-active' : '') + '" type="button" data-gallery-path="' + encodeURIComponent(path) + '" aria-label="Фото ' + (index + 1) + '"><img src="' + galleryImageUrl(item, path) + '" alt="' + safeName + ' — фото ' + (index + 1) + '" draggable="false"></button>').join('') + '</div>'
+      ? '<div class="product-gallery-thumbs" aria-label="Інші фото товару">' + paths.map((path, index) => '<button class="product-gallery-thumb ' + (path === activePath ? 'is-active' : '') + '" type="button" data-gallery-path="' + encodeURIComponent(path) + '" aria-label="Фото ' + (index + 1) + '"><img ' + previewAttributes(galleryImageUrl(item, path),'thumbnail',catalogCardEscape) + ' loading="lazy" decoding="async" alt="' + safeName + ' — фото ' + (index + 1) + '" draggable="false"></button>').join('') + '</div>'
       : '';
     root.innerHTML = '<section class="product-showcase">'
       + '<div class="product-gallery-panel"><div class="product-detail-visual ' + safe(item.type) + '"><div class="product-image ' + safe(item.type) + '">' + (source ? '<img src="' + source + '" alt="' + safeName + '" draggable="false">' : '<div class="product-placeholder"><span>Фото товару<br>з’явиться незабаром</span></div>') + '</div><span class="product-photo-hint">Натисніть на фото, щоб збільшити</span></div>' + thumbs + '</div>'
@@ -1473,6 +1483,11 @@ const loadStorefrontCategories = async () => {
     .catch(() => []);
   return storefrontCategoriesRequest;
 };
+
+attachStoreSearch(document.getElementById('homeSearch'), document.getElementById('homeSearchGo'), {
+    products:()=>products, escape:escapeHtml, image:imageUrl, price:money, availability, text:readableText,
+    categories:()=>storefrontCategories, lookup:lookupStoreSearch,
+  });
 
 // Start navigation independently of products, promotions and cart hydration.
 mountMegaCatalog()

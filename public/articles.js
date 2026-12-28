@@ -1,3 +1,4 @@
+import {previewAttributes} from './storefront-images.js?v=20261227-speed';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const client = createClient(window.TECHNOROOM_SUPABASE.url, window.TECHNOROOM_SUPABASE.publishableKey);
 const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -12,7 +13,7 @@ if (navigation) {
 }
 const card = article => {
   const date = article.published_at ? new Intl.DateTimeFormat('uk-UA', {dateStyle:'long'}).format(new Date(article.published_at)) : '';
-  const image = /^https?:\/\//i.test(article.image_url || '') ? '<img src="'+escapeText(article.image_url)+'" alt="'+escapeText(article.title)+'" loading="lazy">' : 'TECHNOROOM';
+  const image = /^https?:\/\//i.test(article.image_url || '') ? '<img '+previewAttributes(article.image_url,'article',escapeText)+' decoding="async" alt="'+escapeText(article.title)+'" loading="lazy">' : 'TECHNOROOM';
   return '<a class="article-card" href="article.html?slug='+encodeURIComponent(article.slug)+'"><div class="article-card-visual">'+image+'</div><div class="article-card-copy">'+(date?'<time datetime="'+escapeText(article.published_at)+'">'+escapeText(date)+'</time>':'')+'<h3>'+escapeText(article.title)+'</h3>'+(article.excerpt?'<p>'+escapeText(article.excerpt)+'</p>':'')+'<span class="read-more">Читати статтю →</span></div></a>';
 };
 if (listing || home) {

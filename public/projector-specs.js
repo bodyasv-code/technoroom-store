@@ -1,4 +1,4 @@
-import {normalizeSpecifications} from './specification-normalization.js?v=20261013-spec-colons';
+import {normalizeSpecifications} from './specification-normalization.js?v=20261228';
 const value = item => Array.isArray(item) ? item.join(' · ') : String(item ?? '');
 const get = (specifications, keys) => {
   const entries=Object.entries(specifications||{});

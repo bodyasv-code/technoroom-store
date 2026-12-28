@@ -3,7 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {mountCatalogLayout} from '../public/catalog-layout.js';
 const read=file=>readFile(new URL(file==='product.html'?'../server/product-template.html':file==='catalog.html'?'../server/catalog-template.html':'../public/'+file,import.meta.url),'utf8');
 const html=await read('catalog.html'),css=await read('catalog-modern.css');
-assert.match(html,/<details class="catalog-filter-panel" id="catalogFilterPanel" open>/);
+// Mobile must not paint an expanded sidebar before the layout module loads.
+assert.match(html,/<details class="catalog-filter-panel" id="catalogFilterPanel">/);
 assert.ok(html.indexOf('catalog-modern.css')>html.indexOf('store-modern.css'));
 for(const id of ['brandFilter','priceMin','priceFilter','stockFilter','screenSpecificationFilters','catalogSort','catalogPageSize','activeCatalogFilters','catalogGrid'])assert.equal(html.split('id="'+id+'"').length,2);
 for(const page of ['index.html','product.html','admin.html','checkout.html'])assert.ok(!(await read(page)).includes('catalog-modern.css'));

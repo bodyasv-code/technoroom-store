@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import {normalizeSpecificationEntries, normalizeSpecifications, cleanSpecificationValue} from '../public/specification-normalization.js';
 const source = {'Вхід:':'HDMI x2','Вхід':'HDMI x2','Маса (кг):':'2.4','Маса (кг)':'2.4','Технологія:':'3LCD','Технологія':'3LCD','Технологія проекції':'3LCD','Роздільна здатність:':'1024 x 768','Роздільна здатність':'1024 × 768','Світловий потік (лм):':'3600','Яскравість':'3600 лм','Джерело світла (тип, термін роботи):':'UHP 210W, 6000/12000','Джерело світла':'UHP 210W, 6000/12000'};
 const before = JSON.stringify(source);
+assert.deepEqual(normalizeSpecificationEntries({
+  'Brightness':'3550 lm', 'Вага':'3 кг', 'Технологія':'DLP',
+  'ЯСКРАВІСТЬ:':'3500 лм','Технологія проекції':'3LCD','Яскравість, лм':'3500'
+},{projector:true}),[
+  ['Яскравість','3500 лм'],['Технологія проекції','3LCD'],
+  ['Яскравість','3550 lm'],['Вага','3 кг'],['Технологія проекції','DLP']
+]);
 const result = normalizeSpecifications(source, {projector:true});
 assert.equal(Object.keys(result).length,6);
 assert.equal(result['Технологія проекції'],'3LCD');

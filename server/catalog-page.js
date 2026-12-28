@@ -43,9 +43,10 @@ export function renderCatalogPage(template,data,storageOrigin){
   const {details,path,children,items,count}=data;
   const crumbs='<a href="/">Головна</a> / '+(path.length?'<a href="/catalog">Каталог</a> / '+path.map((row,index)=>index===path.length-1?'<span aria-current="page">'+e(row.name)+'</span>':'<a href="/catalog?category='+encodeURIComponent(row.slug)+'">'+e(row.name)+'</a>').join(' / '):'<span aria-current="page">Каталог</span>');
   const navigation=children.length?'<nav id="catalogSubcategories" class="catalog-subcategories" aria-label="Підкатегорії">'+children.map(row=>'<a href="/catalog?category='+encodeURIComponent(row.slug)+'">'+e(row.name)+' →</a>').join('')+'</nav>':'';
-  const cards=items.map(item=>{
+  const cards=items.map((item,index)=>{
     const image=productImageUrl(item,storageOrigin),href='/product?id='+item.id;
-    return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img '+previewAttributes(image,'card',e)+' decoding="async" alt="'+e(item.name)+'" loading="lazy" style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
+    const loading=index<2?'loading="eager" fetchpriority="high"':'loading="lazy"';
+    return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img '+previewAttributes(image,'card',e,item.image_path)+' decoding="async" alt="'+e(item.name)+'" '+loading+' style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
   }).join('');
   const pages=count===null?0:Math.ceil(count/details.state.size);
   const pagination=catalogPaginationMarkup(details,details.state.page,pages);

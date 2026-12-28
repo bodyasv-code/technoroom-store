@@ -1,7 +1,8 @@
 // One hierarchy for menus, breadcrumbs, product scope and admin selectors.
 const key = value => value == null || value === '' ? '' : String(value);
 export function createCategoryTree(categories = []) {
-  const rows = [...categories].sort((a,b) => (Number(a.sort_order)||0)-(Number(b.sort_order)||0)||String(a.name).localeCompare(String(b.name),'uk'));
+  const compareNames = new Intl.Collator('uk').compare;
+  const rows = [...categories].sort((a,b) => (Number(a.sort_order)||0)-(Number(b.sort_order)||0)||compareNames(String(a.name),String(b.name)));
   const byId = new Map(rows.map(row => [key(row.id),row]));
   const bySlug = new Map(rows.map(row => [row.slug,row]));
   const byParent = new Map();

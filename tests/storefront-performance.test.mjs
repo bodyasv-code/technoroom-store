@@ -14,7 +14,8 @@ test('each preview resolves to a shipped WebP and no thumbnail can replace an or
     assert.equal(previewUrl(prefix+file,'zoom'),prefix+file);
     for(const [role,id] of Object.entries(roles)){
       assert.match(id,/^[a-f0-9]{20}$/);
-      assert.equal(previewUrl(prefix+file,role),'/previews/'+id+'.webp');
+      const source=file.startsWith('https://')?'/api/product-image?id=1':prefix+file;
+      assert.equal(previewUrl(source,role,file),'/previews/'+id+'.webp');
       assets.add(id+'.webp');
     }
   }
@@ -24,6 +25,17 @@ test('each preview resolves to a shipped WebP and no thumbnail can replace an or
     assert.equal(image.toString('ascii',0,4),'RIFF');
     assert.equal(image.toString('ascii',8,12),'WEBP');
     assert.equal(image.readUInt32LE(4)+8,image.length);
+  }
+});
+test('catalog previews are keyed by the actual image behind the product proxy',()=>{
+  const file='https://www.technoroom.com.ua/product-content/epson-247-1-20261122.png';
+  for(const prefix of ['','https://www.technoroom.com.ua']){
+    const url=prefix+'/api/product-image?id=247';
+    assert.match(previewUrl(url,'card',file),/^\/previews\//);
+    assert.equal(previewUrl(url,'card',file+'?v=2'),url);
+    assert.equal(previewUrl(url,'card'),url);
+    assert.equal(previewUrl(url,'zoom',file),url);
+    assert.ok(previewAttributes(url,'card',htmlEscape,file).includes('data-original-image="'+url+'"'));
   }
 });
 test('the matching banner and article share bytes, other paths and sources are preserved',()=>{

@@ -12,6 +12,15 @@ const printer={...projector,id:4331,name:'БФП Canon MF667Cdw',sku:'6928C001',
 const ink={...projector,id:5019,name:'Картридж Canon PFI-1000B',sku:'0555C001',brand:'Canon',category:'cartridges',description:'80 мл, блакитний.',specifications:{}};
 const categories=[{id:1,name:'Проєктори та екрани',slug:'projection',is_active:true},{id:2,parent_id:1,name:'Проєктори',slug:'projectors',is_active:true}];
 const dataFor=item=>({base:item,item,variants:[],categories,promotions:[],promotionLinks:new Map()});
+test('preload exactly the main product photo, only when present',()=>{
+  const html=renderProductPage(template,dataFor(projector),{storageOrigin});
+  const hero=html.match(/<img src="([^"]+)" fetchpriority="high"/)?.[1];
+  assert.ok(hero?.endsWith('/products/projector.jpg'));
+  assert.equal(html.split('rel="preload" as="image"').length,2);
+  assert.ok(html.split('</head>')[0].includes('as="image" fetchpriority="high" href="'+hero+'"'));
+  const empty=renderProductPage(template,dataFor({...projector,image_path:null}),{storageOrigin});
+  assert.doesNotMatch(empty,/rel="preload" as="image"/);
+});
 const schemaOf=html=>JSON.parse(html.match(/id="product-schema">([^]*?)<\/script>/)[1]);
 function clientFor(tables,{failTable}={}){
   const calls=[];

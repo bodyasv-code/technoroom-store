@@ -26,6 +26,8 @@ test('initial category HTML has its own title, canonical, real product links and
   assert.ok(html.includes('href="'+origin+'/catalog?category=cat-projectors"'));
   assert.match(html,/<h1 id="catalogTitle">Проєктори та екрани<\/h1>/);
   assert.equal(data.items.length,12);assert.equal(data.count,16);assert.ok(html.includes('/product?id=1'));
+  assert.equal(html.match(/loading="eager" fetchpriority="high"/g)?.length,2);
+  assert.equal(html.match(/loading="lazy"/g)?.length,10);
   assert.ok(html.includes('id="catalogSubcategories"'));assert.ok(html.includes('/catalog?category=projectors'));
   assert.doesNotMatch(html,/PRIVATE PRODUCT|Варіант/);
   const schema=schemaOf(html);assert.equal(schema['@type'],'CollectionPage');assert.equal(schema.mainEntity.itemListElement.length,12);

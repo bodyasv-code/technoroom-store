@@ -82,7 +82,7 @@ export function renderProductPage(template,data,{storageOrigin,now=Date.now()}={
   const money=formatProductPrice(details.price);
   const variantMarkup=variants.length?'<div class="product-variants"><b>Оберіть варіант</b><div>'+variants.map(row=>'<a class="product-variant'+(row.id===item.id?' is-selected':'')+'" href="/product?id='+base.id+'&amp;variant='+row.id+'">'+e(row.variant_label||row.name)+'</a>').join('')+'</div></div>':'';
   const view='<section class="product-showcase"><div class="product-gallery-panel"><div class="product-detail-visual"><div class="product-image" style="position:static;width:100%;min-height:320px;display:flex;align-items:center;justify-content:center">'
-    +(details.image?'<img src="'+e(details.image)+'" alt="'+e(details.heading)+'" style="position:static;width:100%;height:480px;object-fit:contain">':'<div class="product-placeholder">Фото товару з’явиться незабаром</div>')
+    +(details.image?'<img src="'+e(details.image)+'" fetchpriority="high" alt="'+e(details.heading)+'" style="position:static;width:100%;height:480px;object-fit:contain">':'<div class="product-placeholder">Фото товару з’явиться незабаром</div>')
     +'</div></div></div><div class="product-overview"><div class="product-topline"><span class="product-category-path">'+path.map(category=>'<a href="/catalog?category='+encodeURIComponent(category.slug)+'">'+e(category.name)+'</a>').join(' › ')+'</span><span class="product-code">SKU: '+e(item.sku||'—')+' · Код: '+item.id+'</span></div>'
     +'<p class="product-brand">'+e(base.brand||item.brand||'TECHNOROOM')+'</p><h1>'+e(details.heading)+'</h1>'+variantMarkup
     +'<div class="product-buy-card"><div class="product-availability '+(details.state.orderable||details.state.inquiry?'is-available':'is-unavailable')+'"><i></i><span>'+e(details.state.label)+'</span></div>'
@@ -92,7 +92,8 @@ export function renderProductPage(template,data,{storageOrigin,now=Date.now()}={
     +productSectionNavigation(Boolean(description))+'<section class="product-content-grid">'
     +(description?'<article class="product-description-card" id="product-description" tabindex="-1" aria-labelledby="product-description-title"><p class="section-kicker">Про товар</p><h2 id="product-description-title">Опис</h2><div class="product-description-rich"><p>'+e(description)+'</p></div></article>':'')
     +'<article class="product-specs-card" id="product-specifications" tabindex="-1" aria-labelledby="product-specifications-title"><div class="product-section-heading"><div><p class="section-kicker">Технічні дані</p><h2 id="product-specifications-title">Характеристики</h2></div><span>'+specificationCountLabel(count)+'</span></div>'+renderProductSpecificationGroups(groups,{projector:isProjectorProduct(item)})+'</article></section>'+productServiceSections();
-  return template.replace(/<title>[^]*?<\/title>/,()=>'<title>'+e(details.title)+'</title>')
+  const preload = details.image ? '<link rel="preload" as="image" fetchpriority="high" href="'+e(details.image)+'">' : '';
+  return template.replace(/<title>[^]*?<\/title>/,()=>'<title>'+e(details.title)+'</title>'+preload)
     .replace('</head>',()=>productHeadMarkup(details)+'</head>')
     .replace(/<p class="breadcrumbs">[^]*?<\/p>/,()=>'<p class="breadcrumbs">'+productBreadcrumbMarkup(path,details.heading)+'</p>')
     .replace('<div id="productView" class="product-detail"></div>',()=>'<div id="productView" class="product-detail" data-server-rendered="true">'+view+'</div>');

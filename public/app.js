@@ -1,4 +1,4 @@
-import {previewAttributes} from './storefront-images.js?v=20261227-speed';
+import {previewAttributes} from './storefront-images.js?v=20261228';
 import {loadStorefrontSelection} from './storefront-selection.js?v=20261227-speed';
 import {catalogSeoDetails,updateCatalogSeo,catalogPaginationMarkup} from './catalog-seo.js?v=20261227-navigation';
 import {catalogCategoryScope,canonicalCategorySlug} from './catalog-category-scope.js?v=20261124-categories';
@@ -17,7 +17,7 @@ import {productWifiState} from './product-connectivity.js?v=20261017-customer-co
 import {applyCustomerProductPolicy} from './product-content-policy.js?v=20261017-customer-content';
 import {sizeBannerSlides} from './banner-layout.js?v=20261011-uniform';
 import {categoryIcon} from './category-icons.js?v=20261013-icons';
-import {createCategoryTree,visibleCategoryRows,categoryMenuMarkup} from './category-tree.js?v=20261019-nested';
+import {createCategoryTree,visibleCategoryRows,categoryMenuMarkup} from './category-tree.js?v=20261228';
 import {mountMobileCategoryMenu} from './mobile-category-menu.js?v=20261019-drilldown';
 import {recommendedProducts, catalogAlternatives} from './store-recommendations.js?v=20261227-filters';
 import {FREE_DELIVERY_THRESHOLD} from './merchant-policies.js';
@@ -30,9 +30,9 @@ import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice} fr
 import {formatCheckoutPhone, validCheckoutPhone} from './checkout-phone.js?v=20261013-checkout-usability';
 import {attachStoreSearch, searchScore, storeSearchFilter} from './store-search.js?v=20261227-compact';
 import {restoreCart, quantityIssue, cartRowsForDisplay, changeQuantity} from './cart-quantity.js';
-import {resolveProjectorSpecifications, isProjectorProduct, normalizeProjectorLightSource, projectorResolutionLabel, projectorResolutionFilterValue, compareProjectorResolutions} from './projector-specs.js?v=20261013-spec-colons';
-import {normalizeSpecificationEntries, normalizeSpecifications} from './specification-normalization.js?v=20261017-customer-content';
-import {hasSpecificationCode} from './specification-values.js?v=20261028-semicolons';
+import {resolveProjectorSpecifications, isProjectorProduct, normalizeProjectorLightSource, projectorResolutionLabel, projectorResolutionFilterValue, compareProjectorResolutions} from './projector-specs.js?v=20261228';
+import {normalizeSpecificationEntries, normalizeSpecifications} from './specification-normalization.js?v=20261228';
+import {hasSpecificationCode} from './specification-values.js?v=20261228';
 import {productSectionNavigation,productServiceSections,mountProductPageLayout} from './product-page-layout.js?v=20261024-groups';
 import {groupProductSpecifications,renderProductSpecificationGroups,specificationCountLabel} from './product-specification-groups.js?v=20261029-help';
 import {renderProductHighlights} from './product-highlights.js?v=20261024-highlights';
@@ -488,13 +488,12 @@ async function loadProductPageProducts() {
     if (parentError) throw parentError;
     if (parent) base = parent;
   }
-  const { data: variants, error: variantsError } = await supabase.from('products').select('*').eq('parent_product_id', base.id).eq('is_active', true).order('id');
-  if (variantsError) throw variantsError;
   // На картці товару раніше були тільки сама позиція та її варіанти.
   // Тому блоки «Популярні» й «Нещодавно переглянуті» не мали з чого
   // побудуватися. Довантажуємо невелику добірку з цієї ж категорії та
   // товари, які відвідувач вже відкривав у цьому браузері.
-  const [categoryResult, recentResult, compatibleRows] = await Promise.all([
+  const [variantResult, categoryResult, recentResult, compatibleRows] = await Promise.all([
+    supabase.from('products').select('*').eq('parent_product_id', base.id).eq('is_active', true).order('id'),
     supabase.from('products').select('*').eq('category', base.category).eq('is_active', true)
       .order('in_stock', { ascending: false }).order('created_at', { ascending: false }).limit(8),
     (() => {
@@ -508,9 +507,8 @@ async function loadProductPageProducts() {
       return [];
     })
   ]);
-  if (categoryResult.error) throw categoryResult.error;
-  if (recentResult.error) throw recentResult.error;
-  const rows = [base, ...(variants || []), ...(categoryResult.data || []), ...(recentResult.data || []), ...compatibleRows];
+  if (variantResult.error) throw variantResult.error;
+  const rows = [base, ...(variantResult.data || []), ...(categoryResult.data || []), ...(recentResult.data || []), ...compatibleRows];
   if (!rows.some((row) => Number(row.id) === Number(requested.id))) rows.push(requested);
   products = [...new Map(rows.map((row) => [Number(row.id), row])).values()].map(storeProductFromRow);
 }
@@ -543,8 +541,7 @@ async function loadActivePromotions() {
 
 async function loadProducts() { let renderedFromCache = false, renderedFirstScreen = false; try {
   if (isProductPage) {
-    await loadProductPageProducts();
-    await loadActivePromotions();
+    await Promise.all([loadProductPageProducts(),loadActivePromotions()]);
     return;
   }
   catalogProductScope=catalogRequestScope(location.search,Boolean(document.getElementById('catalogGrid')));
@@ -595,7 +592,13 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   const initialRows = first.data || [];
   const cartResult=await cartRowsPromise;if(cartResult.error)throw cartResult.error;
   const cartRows=cartResult.data||[];
-  products = mergeCatalogRows(initialRows,cartRows).map(storeProductFromRow);
+  // Reuse only the exact same source row. A later row with the same ID may have changed.
+  const converted = new WeakMap();
+  const convert = row => {
+    if (!converted.has(row)) converted.set(row,storeProductFromRow(row));
+    return converted.get(row);
+  };
+  products = mergeCatalogRows(initialRows,cartRows).map(convert);
   productsHydrating = total > initialRows.length;
   await Promise.all([categoriesPromise, promotionsPromise]);
   productsLoaded = true;
@@ -608,10 +611,10 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
     return result.data || [];
   }));
   const all = mergeCatalogRows(initialRows,following.flat());
-  products = mergeCatalogRows(all,cartRows).map(storeProductFromRow);
+  if (offsets.length) products = mergeCatalogRows(all,cartRows).map(convert);
   saveStorefrontProductCache(all,catalogProductScope);
   productsHydrating = false;
-  document.getElementById('catalogGrid')?._catalogDraw?.();
+  if (offsets.length) document.getElementById('catalogGrid')?._catalogDraw?.();
   document.dispatchEvent(new Event('technoroom:catalog-ready'));
 } catch (error) {
   console.warn('Не вдалося завантажити каталог із Supabase', error);
@@ -908,9 +911,10 @@ card = (product) => {
   const promotion = hasProductPrice(displayProduct.price)&&hasProductPrice(salePrice(displayProduct))?promotionFor(displayProduct):null;
   const name = catalogCardEscape(compactProductName(product.name, product.sku, product.brand));
   const brand = catalogCardEscape(product.brand || 'TECHNOROOM');
-  const source = imageUrl(product) || imageUrl(displayProduct);
+  const picturedProduct = product.image ? product : displayProduct;
+  const source = imageUrl(picturedProduct);
   const preview = source
-    ? `<img ${previewAttributes(source,"card",catalogCardEscape)} alt="${name}" loading="lazy" decoding="async" draggable="false">`
+    ? `<img ${previewAttributes(source,"card",catalogCardEscape,picturedProduct.image)} alt="${name}" loading="lazy" decoding="async" draggable="false">`
     : '<div class="product-placeholder"><span>Фото товару<br>з’явиться незабаром</span></div>';
 
   const currentPrice = salePrice(displayProduct);
@@ -1603,7 +1607,7 @@ catalog = function () {
     if(priceCaptionControl)priceCaptionControl.textContent='Від '+Number(priceMin?.value||0).toLocaleString('uk-UA')+' ₴'+(price.value!==''?' до '+Number(price.value).toLocaleString('uk-UA')+' ₴':' · верхню межу не задано');
   };
   const normaliseSpecificationKey = (value) => readableText(value)
-    .toLocaleLowerCase('uk-UA')
+    .toLowerCase()
     .replace(/[\s:]+$/g, '')
     .replace(/\s+/g, ' ');
   const screenSpecificationDefinitions = [
@@ -1625,9 +1629,14 @@ catalog = function () {
     }
   ];
   let activeSpecificationDefinitions = [];
+  const filterEntries = new WeakMap();
   const specificationValues = (product, keys) => {
-    const stored = Object.entries(product.specifications || {})
-      .filter(([key]) => keys.includes(normaliseSpecificationKey(key)))
+    if (!filterEntries.has(product)) {
+      filterEntries.set(product,Object.entries(product.specifications || {})
+        .map(([key,value]) => [normaliseSpecificationKey(key),value]));
+    }
+    const stored = filterEntries.get(product)
+      .filter(([key]) => keys.includes(key))
       .flatMap(([, value]) => Array.isArray(value) ? value : [value])
       .map((value) => specificationDisplayText(value))
       .filter(Boolean);
@@ -1963,8 +1972,7 @@ catalog = function () {
   const printConsumableFilterOptions = (categoryProducts) => compactFilterOptions(categoryProducts, [
     { id: 'consumable-technology', label: 'Тип друку', values: printConsumableTechnologyValues }
   ]);
-  const screenFilterOptions = () => {
-    const categoryProducts = products.filter((product) => !product.parentProductId && category !== 'all' && storefrontCategoryMatches(product, category));
+  const screenFilterOptions = (categoryProducts) => {
     if (!categoryProducts.length) return [];
     if (category === screenCategory) {
       return screenFacetDefinitions.map((definition) => {
@@ -1992,12 +2000,18 @@ catalog = function () {
     // Never expose a scanner's sensor or raw device description in a mixed category.
     return genericSpecificationDefinitions(categoryProducts).filter(definition=>!/(?:тип\s+(?:пристрою|матриці))/iu.test(definition.label));
   };
-  const renderScreenSpecificationFilters = () => {
-    if (!screenSpecificationFilters) return;
-    const categoryProducts = products.filter((product) => !product.parentProductId && category !== 'all' && storefrontCategoryMatches(product, category));
+  let facetCache;
+  const categoryFacets = (rows) => {
+    if (facetCache && facetCache.products === products && facetCache.category === category && facetCache.tree === storefrontTree) return facetCache;
+    const categoryProducts = category === 'all' ? [] : rows;
     const projectorProducts = categoryProducts.filter((product) => /(?:про[єе]ктор|projector)/iu.test(readableText(product.name) + ' ' + readableText(product.type)));
     const fluxRange = projectorProducts.length >= Math.max(2, categoryProducts.length * 0.7) ? luminousFluxRange(projectorProducts) : null;
-    const groups = screenFilterOptions();
+    facetCache = {products,category,tree:storefrontTree,groups:screenFilterOptions(categoryProducts),fluxRange};
+    return facetCache;
+  };
+  const renderScreenSpecificationFilters = (rows) => {
+    if (!screenSpecificationFilters) return;
+    const {groups,fluxRange} = categoryFacets(rows);
     activeSpecificationDefinitions = groups;
     if (!groups.length && !fluxRange) {
       if(!productsHydrating){selectedScreenSpecifications.clear();selectedLuminousFlux.min = ''; selectedLuminousFlux.max = '';}
@@ -2097,9 +2111,10 @@ catalog = function () {
 
   const draw = () => {
     applyProjectorCollection();
-    renderScreenSpecificationFilters();
+    const branch = category === 'all' ? null : storefrontCategoryBranch(category);
+    const categoryProducts = products.filter(product => !product.parentProductId && (!branch || branch.has(product.type)));
+    renderScreenSpecificationFilters(categoryProducts);
     renderCatalogHeading();
-    const categoryProducts = products.filter((product) => !product.parentProductId && (category === 'all' || storefrontCategoryMatches(product, category)));
     const brands = [...new Map(categoryProducts.map((product) => cleanBrand(product.brand)).filter(Boolean).map((value) => [value.toLocaleLowerCase('uk-UA'), value])).values()].sort((left, right) => left.localeCompare(right, 'uk'));
     syncPriceControls(categoryProducts);
     const selectedBrand = restoredBrand ?? brand.value;
@@ -2107,12 +2122,10 @@ catalog = function () {
     if (brands.includes(selectedBrand)){brand.value = selectedBrand;restoredBrand=null;}else if(!productsHydrating)restoredBrand=null;
     renderActiveCatalogFilters();
     const searchQuery = readableText(search.value);
-    let shown = products.filter((product) => {
-      const promotion = promotionFor(product) || promotionByProductLink(product);
-      const searchRank = searchScore({...product, name:readableText(product.name), brand:readableText(product.brand), description:readableText(product.description)}, searchQuery);
-      return !product.parentProductId
-        && (category === 'all' || storefrontCategoryMatches(product, category))
-        && (!saleOnly || Boolean(promotion))
+    let shown = categoryProducts.filter((product) => {
+      const promotion = (saleOnly || promotionOnly) && (promotionFor(product) || promotionByProductLink(product));
+      const searchRank = searchQuery ? searchScore({...product, name:readableText(product.name), brand:readableText(product.brand), description:readableText(product.description)}, searchQuery) : 0;
+      return (!saleOnly || Boolean(promotion))
         && (!promotionOnly || Number(promotion?.id) === promotionOnly)
         && searchRank >= 0
         && (!(restoredBrand||brand.value) || cleanBrand(product.brand) === (restoredBrand||brand.value))
@@ -2275,7 +2288,8 @@ catalog = function () {
   });
   window.addEventListener('pageshow',event=>{if(event.persisted){const saved=readCatalogFilterState(new URL(location.href).searchParams);restoreFilters(saved);page=saved.page;draw();}});
   draw();
-  loadStorefrontCategories().then(() => draw());
+  const initialTree = storefrontTree;
+  loadStorefrontCategories().then(() => { if (initialTree !== storefrontTree) draw(); });
 };
 
 

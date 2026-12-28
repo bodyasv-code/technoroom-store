@@ -1,5 +1,17 @@
 // Generated from exact public storage paths. Replaced uploads fall back to their original URL.
 export const previewMap = {
+  "https://region-resource.optoma.com/products/images/RatgiDzub1lk8KspP2bcBmpuaBe8sIHVcsR7qaB9.jpg": {
+    "card": "74d1f97df64d0ba22053"
+  },
+  "https://www.optomaeurope.com/ContentStorage/Media/bc10f78f-572f-430e-b519-c03b32dc8e9e.jpg": {
+    "card": "8ff7c0e4366a93e86d73"
+  },
+  "https://image.benq.com/is/image/benqco/MH560C-product%20photo-front?wid=1200&fmt=png-alpha": {
+    "card": "910f6447185d4569d9ce"
+  },
+  "https://www.technoroom.com.ua/product-content/epson-247-1-20261122.png": {
+    "card": "39e0a288b621f950db81"
+  },
   "articles/1791746296422-ithsrd.avif": {
     "article": "a0daae8a8f5c1ec32ee7"
   },

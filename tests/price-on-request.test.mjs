@@ -45,7 +45,9 @@ test('the actual catalog card and hover view use quote actions while positive-pr
   const start=app.indexOf('card = (product) => {'),end=app.indexOf('// Для проекційних екранів',start);
   assert.ok(start>0&&end>start);
   const cardSource=app.slice(start,end).trim().replace(/^card = /,'').replace(/;$/,'');
+  const hoverCards={matches:true};
   const card=runInNewContext('('+cardSource+')',{
+    hoverCards,document:{getElementById:id=>id==='catalogGrid'?{}:null},
     productVariantsFor:()=>[],preferredVariantFor:row=>row,
     availability:productAvailability,promotionFor:()=>null,salePrice:row=>Number(row.price)||0,
     hasProductPrice,formatProductPrice,catalogCardEscape:htmlEscape,compactProductName:name=>name,
@@ -58,6 +60,12 @@ test('the actual catalog card and hover view use quote actions while positive-pr
   assert.doesNotMatch(quote,/0 ₴|data-add=/);
   const priced=card({...product,price:125});
   assert.match(priced,/125 ₴/);assert.match(priced,/data-add="4760"/);assert.doesNotMatch(priced,/data-inquiry=/);
+  hoverCards.matches=false;
+  const mobile=card(product);
+  assert.equal((mobile.match(/data-inquiry="4760"/g)||[]).length,1);
+  assert.match(mobile,/Ціна за запитом/);
+  assert.doesNotMatch(mobile,/product-card-hover-preview|data-add=/);
+  assert.match(card({...product,price:125}),/data-add="4760"/);
 });
 
 test('add-to-cart cannot add a quote product or emit a commerce purchase intent',()=>{

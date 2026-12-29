@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import vm from 'node:vm';
+import {applyCustomerProductPolicy} from '../public/product-content-policy.js';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {loadStorefrontSelection} from '../public/storefront-selection.js';
@@ -8,6 +10,28 @@ import {htmlEscape} from '../public/product-seo.js';
 
 const prefix='https://yioxzymgswewjphkuxjs.supabase.co/storage/v1/object/public/product-images/';
 const read=file=>readFile(new URL('../public/'+file,import.meta.url));
+test('catalog cards defer detail work, keep clean content and isolate refreshed rows',async()=>{
+  const source=(await read('app.js')).toString();
+  const code=source.slice(source.indexOf('const storeProductFromRow ='),source.indexOf('async function lookupStoreSearch'));
+  let calls=0;
+  const convert=vm.runInNewContext(code+';storeProductFromRow',{
+    applyCustomerProductPolicy,readableText:v=>String(v??'').trim(),compactProductName:n=>n,
+    availableStockQuantity:item=>item.stock_quantity,isProjectorProduct:item=>item.category==='projectors',
+    resolveProjectorSpecifications:item=>{calls++;return item.specifications},
+    normalizeSpecifications:values=>{calls++;return values}
+  });
+  const row={id:10,category:'projectors',stock_quantity:2,description:'<p>Текст</p>',specifications:{Brightness:'4000'}};
+  const first=convert(row);
+  assert.equal(first.stock,true);
+  assert.equal(first.description,'Текст');
+  assert.equal(calls,0);
+  assert.equal(first.specifications,first.specifications);
+  assert.equal(calls,1);
+  const updated=convert({...row,category:'office-mfp-color',specifications:{Color:'Black'}});
+  assert.equal(updated.specifications.Color,'Black');
+  assert.equal(first.specifications.Brightness,'4000');
+  assert.equal(calls,2);
+});
 test('each preview resolves to a shipped WebP and no thumbnail can replace an original',async()=>{
   const assets=new Set();
   for(const [file,roles] of Object.entries(previewMap)){

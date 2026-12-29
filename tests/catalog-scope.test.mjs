@@ -24,12 +24,19 @@ const categoryRows=Array.from({length:267},(_,id)=>({id:id+1,category:id%2?'proj
 const client={from(){return {scope:null,cartIds:null,select(){return this},eq(){return this},order(){return this},in(key,values){if(key==='category')this.scope=values;else {assert.deepEqual(values,[9000]);this.cartIds=values;}return this;},then(resolve){return Promise.resolve({data:[{id:9000,category:'audio'}]}).then(resolve)},async range(from,to){ranges.push({from,to,scope:this.scope});return {data:categoryRows.slice(from,to+1),count:categoryRows.length}}};}};
 const context={isProductPage:false,cart:[{productId:9000,quantity:2}],location:{search:'?category=projectors'},catalogProductScope:'all',catalogLoadFailed:false,productsHydrating:false,productsLoaded:false,products:[],catalogRequestScope,mergeCatalogRows,applyCatalogScope,cartProductIds,supabase:client,readStorefrontProductCache:async scope=>{assert.equal(scope,'projectors');return null;},saveStorefrontProductCache:(rows,scope)=>{saved={rows,scope};},loadActivePromotions:async()=>{},loadStorefrontCategories:async()=>[],storefrontCategoryBranch:()=>new Set(['projectors','home-projectors']),storeProductFromRow:row=>row,mount(){firstPaint=context.products.length;},mountMegaCatalog:async()=>{},console:{warn(error){throw error;}},Event:class{},document:{getElementById:()=>({_catalogDraw(){}}),dispatchEvent(){}}};
 const conversions = new Map();
+let ticks=0,yields=0;
+context.performance={now:()=>++ticks};
+context.scheduler={yield:async()=>{
+  yields++;
+  assert.ok([0,61,268].includes(context.products.length),'never expose a partially converted list');
+}};
 context.storeProductFromRow = row => {
   conversions.set(row,(conversions.get(row)||0)+1);
   return {...row};
 };
 vm.createContext(context);await vm.runInContext(loader+';loadProducts();',context);
 assert.equal(conversions.size,268);
+assert.ok(yields>1,'long catalog work yields to input and rendering');
 assert.ok([...conversions.values()].every(count=>count===1),'first page and cart should be converted only once per request');
 assert.equal(firstPaint,61); // 60 category products plus one cart item.
 assert.equal(context.products.length,268);
@@ -41,6 +48,8 @@ assert.ok(!saved.rows.some(row=>row.category==='audio'));
 assert.deepEqual(context.cart,[{productId:9000,quantity:2}]);
 // A warm cache must still request and retain the saved cart product.
 context.readStorefrontProductCache=async()=>categoryRows;
+const coldYields=yields;
 await vm.runInContext('loadProducts();',context);
+assert.ok(yields>coldYields,'cached rows also yield to input');
 assert.ok(context.products.some(row=>row.id===9000));
 assert.deepEqual(context.cart,[{productId:9000,quantity:2}]);

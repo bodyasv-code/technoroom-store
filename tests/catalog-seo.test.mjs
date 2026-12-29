@@ -28,6 +28,11 @@ test('initial category HTML has its own title, canonical, real product links and
   assert.equal(data.items.length,12);assert.equal(data.count,16);assert.ok(html.includes('/product?id=1'));
   assert.equal(html.match(/loading="eager" fetchpriority="high"/g)?.length,2);
   assert.equal(html.match(/loading="lazy"/g)?.length,10);
+  assert.equal(html.match(/rel="preload" as="image"/g)?.length,1,'identical first images share one preload');
+  const urls=html.match(/rel="preload" as="image" fetchpriority="high" href="([^"]+)"/);
+  assert.ok(html.includes('<img src="'+urls[1]+'"'));
+  assert.equal(html.split('<article class="product product-card">').length-1,12);
+  assert.ok(html.indexOf('src="store-analytics.js')<html.indexOf('src="app.js'));
   assert.ok(html.includes('id="catalogSubcategories"'));assert.ok(html.includes('/catalog?category=projectors'));
   assert.doesNotMatch(html,/PRIVATE PRODUCT|Варіант/);
   const schema=schemaOf(html);assert.equal(schema['@type'],'CollectionPage');assert.equal(schema.mainEntity.itemListElement.length,12);

@@ -1,4 +1,4 @@
-import {previewAttributes} from '../public/storefront-images.js';
+import {previewAttributes,previewUrl} from '../public/storefront-images.js';
 import {readFile} from 'node:fs/promises';
 import {createClient} from '@supabase/supabase-js';
 import {createCategoryTree,visibleCategoryRows} from '../public/category-tree.js';
@@ -43,14 +43,17 @@ export function renderCatalogPage(template,data,storageOrigin){
   const {details,path,children,items,count}=data;
   const crumbs='<a href="/">Головна</a> / '+(path.length?'<a href="/catalog">Каталог</a> / '+path.map((row,index)=>index===path.length-1?'<span aria-current="page">'+e(row.name)+'</span>':'<a href="/catalog?category='+encodeURIComponent(row.slug)+'">'+e(row.name)+'</a>').join(' / '):'<span aria-current="page">Каталог</span>');
   const navigation=children.length?'<nav id="catalogSubcategories" class="catalog-subcategories" aria-label="Підкатегорії">'+children.map(row=>'<a href="/catalog?category='+encodeURIComponent(row.slug)+'">'+e(row.name)+' →</a>').join('')+'</nav>':'';
+  const firstImages=new Set();
   const cards=items.map((item,index)=>{
     const image=productImageUrl(item,storageOrigin),href='/product?id='+item.id;
-    const loading=index<2?'loading="eager" fetchpriority="high"':'loading="lazy"';
-    return '<article class="product"><a class="product-image" href="'+href+'">'+(image?'<img '+previewAttributes(image,'card',e,item.image_path)+' decoding="async" alt="'+e(item.name)+'" '+loading+' style="position:static;width:100%;height:195px;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
+    if(index<2 && image)firstImages.add(previewUrl(image,'card',item.image_path));
+    const loading=index<2?'decoding="auto" loading="eager" fetchpriority="high"':'decoding="async" loading="lazy"';
+    return '<article class="product product-card"><a class="product-image" href="'+href+'">'+(image?'<img '+previewAttributes(image,'card',e,item.image_path)+' alt="'+e(item.name)+'" '+loading+' style="position:static;display:block;width:100%;height:100%;object-fit:contain">':'')+'</a><h3><a href="'+href+'">'+e(item.name)+'</a></h3><p>'+e(item.brand||'')+'</p><a href="'+href+'">Переглянути товар →</a></article>';
   }).join('');
   const pages=count===null?0:Math.ceil(count/details.state.size);
   const pagination=catalogPaginationMarkup(details,details.state.page,pages);
-  return template.replace(/<title>[^]*?<\/title>/,()=>'<title>'+e(details.title)+'</title>')
+  const preloads=[...firstImages].map(src=>'<link rel="preload" as="image" fetchpriority="high" href="'+e(src)+'">').join('');
+  return template.replace(/<title>[^]*?<\/title>/,()=>'<title>'+e(details.title)+'</title>'+preloads)
     .replace('</head>',()=>catalogHeadMarkup(details)+'</head>')
     .replace(/<p class="breadcrumbs" id="catalogBreadcrumbs">[^]*?<\/p>/,()=>'<p class="breadcrumbs" id="catalogBreadcrumbs">'+crumbs+'</p>')
     .replace('<h1 id="catalogTitle">Каталог техніки</h1>',()=>'<h1 id="catalogTitle">'+e(details.heading)+'</h1>'+navigation)

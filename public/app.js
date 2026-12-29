@@ -425,7 +425,25 @@ schema.textContent = JSON.stringify({
 document.head.appendChild(schema); const specs = item.specifications ? Object.entries(item.specifications).map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('') : `<div><dt>Характеристики</dt><dd>${item.details || 'Уточнюйте у менеджера'}</dd></div>`; root.innerHTML = `<div class="product-detail-visual ${item.type}"><div class="product-image ${item.type}">${image(item)}</div></div><div class="product-detail-copy"><p class="eyebrow">${item.brand || ''}</p><h1>${item.name}</h1><p class="product-description">${item.description || ''}</p><p class="availability">${item.stock ? 'В наявності' : 'Немає в наявності'}</p><strong class="detail-price">${money(salePrice(item))}</strong><div class="detail-actions"><button class="button primary" data-add="${item.id}" ${item.stock ? '' : 'disabled'}>${item.stock ? 'Додати в кошик' : 'Немає в наявності'}</button><a class="button outline" href="catalog.html">До каталогу</a></div><dl class="specs"><div><dt>Виробник</dt><dd>${item.brand || '—'}</dd></div>${specs}</dl></div>`; bind(root); }
 function checkout() { const form = document.getElementById('checkoutForm'); if (!form) return; const items = cart.map(get).filter(Boolean), total = items.reduce((sum, item) => sum + item.price, 0), root = document.getElementById('checkoutSummary'); root.innerHTML = items.length ? items.map((item) => `<div><span>${item.name}</span><strong>${money(salePrice(item))}</strong></div>`).join('') + `<div class="checkout-total"><span>Разом</span><strong>${money(total)}</strong></div>` : '<p>Ваш кошик порожній. <a href="catalog.html">Перейти до каталогу</a></p>'; form.onsubmit = async (event) => { event.preventDefault(); if (items.some((item) => !item.stock)) return alert('У кошику є недоступний товар.'); const data = Object.fromEntries(new FormData(form)), button = form.querySelector('button'); button.disabled = true; try { const response = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer: { name: data.name, phone: data.phone, email: data.email }, delivery: { city: data.city, address: data.address, comment: data.comment }, items: cart.map((productId) => ({ productId, quantity: 1 })) }) }); if (!response.ok) throw new Error(); localStorage.removeItem('technoroom-cart'); cart.length = 0; renderCart(); document.getElementById('checkoutNotice').hidden = false; button.textContent = 'Замовлення прийнято'; } catch { button.disabled = false; alert('Не вдалося створити замовлення. Спробуйте ще раз.'); } }; }
 function mount() { renderCart(); home(); catalog(); product(); checkout(); refreshStorefrontRecommendations(); restoreScrollPosition(); const drawer = document.getElementById('cartDrawer'), overlay = document.getElementById('overlay'), close = () => { drawer?.classList.remove('open'); if (overlay) overlay.hidden = true; }; document.getElementById('cartButton')?.addEventListener('click', () => { drawer?.classList.add('open'); if (overlay) overlay.hidden = false; }); document.getElementById('closeCart')?.addEventListener('click', close); overlay?.addEventListener('click', close); document.getElementById('checkoutButton')?.addEventListener('click', () => location.href = 'checkout.html'); }
-const storeProductFromRow = (rawItem) => { const item=applyCustomerProductPolicy(rawItem); return ({ id: item.id, sku: readableText(item.sku), name: compactProductName(item.name, item.sku, item.brand), descriptionContent:item.description, description: readableText(String(item.description||'').replace(/<!--technoroom-rich-text:v1-->/g,'').replace(/<[^>]*>/g,' ')), price: Number(item.price), type: item.category, brand: readableText(item.brand), brand_id:item.brand_id, parentProductId:item.parent_product_id, variantLabel:readableText(item.variant_label), specifications: isProjectorProduct(item)?resolveProjectorSpecifications(item):normalizeSpecifications(item.specifications), availabilityStatus: item.availability_status, supplierStockUncertain:item.supplier_stock_uncertain, stockQuantity: availableStockQuantity(item), stock: availableStockQuantity(item) > 0, image: item.image_path, imagePaths: item.image_paths, createdAt:item.created_at }); };
+const storeProductFromRow = (rawItem) => {
+  const item=applyCustomerProductPolicy(rawItem);
+  const quantity=availableStockQuantity(item);
+  let specifications, description;
+  return {
+    id:item.id, sku:readableText(item.sku), name:compactProductName(item.name,item.sku,item.brand),
+    descriptionContent:item.description,
+    get description(){
+      return description ??= readableText(String(item.description||'').replace(/<!--technoroom-rich-text:v1-->/g,'').replace(/<[^>]*>/g,' '));
+    },
+    price:Number(item.price), type:item.category, brand:readableText(item.brand), brand_id:item.brand_id,
+    parentProductId:item.parent_product_id, variantLabel:readableText(item.variant_label),
+    get specifications(){
+      return specifications ??= isProjectorProduct(item) ? resolveProjectorSpecifications(item) : normalizeSpecifications(item.specifications);
+    },
+    availabilityStatus:item.availability_status, supplierStockUncertain:item.supplier_stock_uncertain,
+    stockQuantity:quantity, stock:quantity>0, image:item.image_path, imagePaths:item.image_paths, createdAt:item.created_at
+  };
+};
 
 async function lookupStoreSearch(query) {
   if (document.getElementById('catalogGrid') && productsLoaded && !productsHydrating && !catalogLoadFailed && catalogProductScope==='all') return null;
@@ -557,10 +575,25 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   }
   const cartIds=cartProductIds(cart);
   const cartRowsPromise=cartIds.length ? supabase.from('products').select(catalogColumns).in('id',cartIds).eq('is_active',true) : Promise.resolve({data:[],error:null});
+  // Keep the old list intact until the entire next batch, including cart rows, is ready.
+  const convertRows = async (rows,convert) => {
+    const converted=[];
+    const clock=globalThis.performance;
+    let start=clock?.now();
+    for(const row of rows){
+      converted.push(convert(row));
+      if(clock && clock.now()-start>=7 && converted.length<rows.length){
+        if(globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+        else await new Promise(resolve=>setTimeout(resolve,0));
+        start=clock.now();
+      }
+    }
+    return converted;
+  };
   const cachedRows = await readStorefrontProductCache(catalogProductScope);
   if (cachedRows) {
     const cartResult=await cartRowsPromise;if(cartResult.error)throw cartResult.error;
-    products = mergeCatalogRows(cachedRows.filter(row=>!cartIds.includes(Number(row.id))),cartResult.data||[]).map(storeProductFromRow);
+    products = await convertRows(mergeCatalogRows(cachedRows.filter(row=>!cartIds.includes(Number(row.id))),cartResult.data||[]),storeProductFromRow);
     await loadActivePromotions();
     productsLoaded = true;
     renderedFromCache = true;
@@ -598,7 +631,7 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
     if (!converted.has(row)) converted.set(row,storeProductFromRow(row));
     return converted.get(row);
   };
-  products = mergeCatalogRows(initialRows,cartRows).map(convert);
+  products = await convertRows(mergeCatalogRows(initialRows,cartRows),convert);
   productsHydrating = total > initialRows.length;
   await Promise.all([categoriesPromise, promotionsPromise]);
   productsLoaded = true;
@@ -611,7 +644,7 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
     return result.data || [];
   }));
   const all = mergeCatalogRows(initialRows,following.flat());
-  if (offsets.length) products = mergeCatalogRows(all,cartRows).map(convert);
+  if (offsets.length) products = await convertRows(mergeCatalogRows(all,cartRows),convert);
   saveStorefrontProductCache(all,catalogProductScope);
   productsHydrating = false;
   if (offsets.length) document.getElementById('catalogGrid')?._catalogDraw?.();
@@ -904,6 +937,7 @@ const preferredVariantFor = (product) => {
     || variants[0]
     || product;
 };
+const hoverCards = window.matchMedia('(hover:hover)');
 card = (product) => {
   const variants = productVariantsFor(product);
   const displayProduct = variants.length ? preferredVariantFor(product) : product;
@@ -921,14 +955,15 @@ card = (product) => {
   const promotionBadge = promotion ? '<span class="sale-badge">' + (promotion.discount_type === 'percent' ? '-' + Number(promotion.discount_value) + '%' : 'АКЦІЯ') + '</span>' : '';
   const variantsCount = variants.length;
   const variantsNote = variantsCount ? '<span class="product-variants-note">Варіантів: ' + variantsCount + '</span>' : '';
-  const previewSpecs = displaySpecificationEntries(displayProduct)
+  const showPreview = hoverCards.matches || !document.getElementById('catalogGrid');
+  const previewSpecs = showPreview ? displaySpecificationEntries(displayProduct)
     .slice(0, 4)
     .map(([key, value]) => '<li><span>' + catalogCardEscape(key) + '</span><b>' + catalogCardEscape(value) + '</b></li>')
-    .join('');
+    .join('') : '';
   const hoverAction = state.inquiry
     ? '<button type="button" class="product-card-hover-buy" data-inquiry="' + displayProduct.id + '">' + state.button + '</button>'
     : '<button type="button" class="product-card-hover-buy" data-add="' + displayProduct.id + '" ' + (state.orderable ? '' : 'disabled') + '>' + (state.orderable ? '🛒 Купити' : state.button) + '</button>';
-  const hoverPreview = `<aside class="product-card-hover-preview" aria-label="Швидкий перегляд товару">
+  const hoverPreview = !showPreview ? '' : `<aside class="product-card-hover-preview" aria-label="Швидкий перегляд товару">
     <span class="product-card-hover-code">Код товару: ${catalogCardEscape(displayProduct.sku || product.sku || '—')}</span>
     <a class="product-card-hover-image" href="/product?id=${product.id}" aria-label="Переглянути ${name}">${preview}</a>
     <a class="product-card-hover-title" href="/product?id=${product.id}">${name}</a>
@@ -1658,14 +1693,23 @@ catalog = function () {
   const normaliseLightSource = (value) => {
     return normalizeProjectorLightSource(normaliseSpecificationValue(value));
   };
-  const luminousFluxFor = (product) => {
+  // Results belong to the current product object, not to a persistent SKU.
+  const perProduct = compute => {
+    const cache = new WeakMap();
+    return product => {
+      if (!cache.has(product)) cache.set(product,compute(product));
+      return cache.get(product);
+    };
+  };
+  const cacheFilterValues = definition => ({...definition,values:perProduct(definition.values)});
+  const luminousFluxFor = perProduct(product => {
     const values = Object.entries(product.specifications || {})
       .filter(([key]) => /(?:світлов\w*\s+потік|яскравість|brightness)/iu.test(readableText(key)))
       .flatMap(([, value]) => Array.isArray(value) ? value : [value]);
     const source = values.length ? values.join(' ') : readableText([product.name, product.description].join(' '));
     const match = String(source).match(values.length ? /\b(\d{2,5})\b/u : /\b(\d{2,5})\s*(?:лм|lm)\b/iu);
     return match ? Number(match[1]) : null;
-  };
+  });
   const luminousFluxRange = (categoryProducts) => {
     const values = categoryProducts.map(luminousFluxFor).filter(Number.isFinite);
     const min = Math.min(...values), max = Math.max(...values);
@@ -1730,14 +1774,14 @@ catalog = function () {
     const ratio = source.match(/(?:^|[^\d])(\d(?:[.,]\d+)?\s*(?:[-–—]\s*\d(?:[.,]\d+)?)?\s*:\s*1)(?!\d)/u)?.[1];
     return ratio ? [ratio.replace(',', '.').replace(/\s+/g, ' ').replace(/\s*:\s*/, ' : ')] : [];
   };
-  const projectorFilterOptions = (categoryProducts) => {
-    const definitions = [
+  const projectorDefinitions = [
       { id: 'projector-classification', label: 'Тип і призначення', values: projectorClassificationValues, normaliseValue: normaliseSpecificationValue },
       { id: 'projector-technology', label: 'Технологія', values: projectorTechnologyValues, normaliseValue: normaliseSpecificationValue },
       { id: 'projector-resolution', label: 'Роздільна здатність', values: projectorResolutionValues, normaliseValue: projectorResolutionFilterValue },
       { id: 'projector-light-source', label: 'Джерело світла', keys: ['джерело світла', 'тип джерела'], values: (product) => specificationValues(product, ['джерело світла', 'тип джерела']).map(normaliseLightSource), normaliseValue: normaliseLightSource }
-    ];
-    return definitions.map((definition) => {
+  ].map(cacheFilterValues);
+  const projectorFilterOptions = (categoryProducts) => {
+    return projectorDefinitions.map((definition) => {
       const values = new Set();
       categoryProducts.forEach((product) => valuesForScreenFilter(product, definition).filter(Boolean).forEach((value) => values.add((definition.normaliseValue || normaliseSpecificationValue)(value))));
       const options = [...values].filter(Boolean).sort(definition.id==='projector-resolution'?compareProjectorResolutions:(left, right) => left.localeCompare(right, 'uk'));
@@ -1946,7 +1990,7 @@ catalog = function () {
     ];
   };
   const printerDuplexValues = printerDuplexFilterValues;
-  const printerFilterOptions = (categoryProducts) => compactFilterOptions(categoryProducts, [
+  const printerDefinitions = [
     { id: 'printer-kind', label: 'Пристрій', values: printerKindValues },
     { id: 'printer-color', label: 'Кольоровість', values: printerColorValues },
     { id: 'printer-technology', label: 'Технологія друку', values: printerTechnologyValues },
@@ -1954,7 +1998,9 @@ catalog = function () {
     { id: 'printer-media-width', label: 'Максимальна ширина носія', values: printerMediaWidthValues, minOptions: 1 },
     { id: 'printer-interface', label: 'Інтерфейси', values: printerInterfaceValues },
     { id: 'printer-duplex', label: 'Двосторонній друк', values: printerDuplexValues, minOptions: 1 }
-  ].filter(definition => category !== 'office-wide-format' || definition.id !== 'printer-duplex'));
+  ].map(cacheFilterValues);
+  const printerFilterOptions = (categoryProducts) => compactFilterOptions(categoryProducts,
+    printerDefinitions.filter(definition => category !== 'office-wide-format' || definition.id !== 'printer-duplex'));
   const printConsumableTechnologyValues = (product) => {
     const category = readableText(product.type);
     // Для спеціалізованих підкатегорій не покладаємось на слова в сумісних
@@ -2109,11 +2155,53 @@ catalog = function () {
     breadcrumbs.innerHTML = crumbs.join(' / ');
   };
 
+  const filterPanel = document.getElementById('catalogFilterPanel');
+  let lastCards = '';
+  let currentRows = [];
+  let pendingFilters;
+  const prepareCollapsedFilters = rows => {
+    if (productsHydrating || catalogLoadFailed || !rows.length) return;
+    const current = cache => cache?.products === products && cache.category === category && cache.tree === storefrontTree;
+    if (current(facetCache) || current(pendingFilters)) return;
+    const definitions = category === 'projectors' ? projectorDefinitions
+      : /^office-(?:printers|mfp)(?:-|$)/u.test(category) ? printerDefinitions : null;
+    if (!definitions) return;
+    const job = pendingFilters = {products,category,tree:storefrontTree};
+    let index = 0;
+    const schedule = () => {
+      if (globalThis.scheduler?.postTask) scheduler.postTask(step,{priority:'background'});
+      else if (globalThis.requestIdleCallback) requestIdleCallback(step);
+      else setTimeout(step,16);
+    };
+    const step = () => {
+      if (pendingFilters !== job) return;
+      if (!current(job) || filterPanel.open || current(facetCache)) {
+        pendingFilters = null;
+        return;
+      }
+      const stop = performance.now()+5;
+      while (index < rows.length && performance.now()<stop) {
+        const product = rows[index++];
+        for (const definition of definitions) definition.values(product);
+        if (definitions === projectorDefinitions) luminousFluxFor(product);
+      }
+      if (index < rows.length) return schedule();
+      pendingFilters = null;
+      categoryFacets(rows);
+    };
+    schedule();
+  };
   const draw = () => {
     applyProjectorCollection();
     const branch = category === 'all' ? null : storefrontCategoryBranch(category);
     const categoryProducts = products.filter(product => !product.parentProductId && (!branch || branch.has(product.type)));
-    renderScreenSpecificationFilters(categoryProducts);
+    currentRows = categoryProducts;
+    // Shared links and history must apply their filters even with the panel collapsed.
+    if (!filterPanel || filterPanel.open || selectedScreenSpecifications.size || selectedLuminousFlux.min || selectedLuminousFlux.max) {
+      renderScreenSpecificationFilters(categoryProducts);
+    } else {
+      prepareCollapsedFilters(categoryProducts);
+    }
     renderCatalogHeading();
     const brands = [...new Map(categoryProducts.map((product) => cleanBrand(product.brand)).filter(Boolean).map((value) => [value.toLocaleLowerCase('uk-UA'), value])).values()].sort((left, right) => left.localeCompare(right, 'uk'));
     syncPriceControls(categoryProducts);
@@ -2163,13 +2251,15 @@ catalog = function () {
     if (document.getElementById('storefront-recommendations')) renderStorefrontRecommendations();
     const resultState=catalogResultState({count:shown.length,loading:productsHydrating,error:catalogLoadFailed});
     root.setAttribute('aria-busy',String(productsHydrating));
-    root.innerHTML = visible.length ? visible.map(card).join('') : resultState==='loading'
+    const cards = visible.length ? visible.map(card).join('') : '';
+    if (cards !== lastCards || !cards) root.innerHTML = cards ? cards : resultState==='loading'
       ? '<div class="catalog-search-empty catalog-loading" role="status"><h3>Завантажуємо товари категорії…</h3><p>Зачекайте, будь ласка. Перевіряємо товари за обраними фільтрами.</p></div>'
       : resultState==='error'
       ? '<div class="catalog-search-empty" role="alert"><h3>Не вдалося завантажити товари</h3><p>Це помилка завантаження, а не порожня категорія. Спробуйте ще раз.</p><button type="button" data-retry-catalog>Повторити завантаження</button></div>'
       : '<div class="catalog-search-empty"><h3>'
       + (searchQuery ? 'Не знайшли «' + escapeHtml(searchQuery) + '»' : 'За цими фільтрами товарів немає')
       + '</h3><p>Спробуйте коротшу назву, модель або артикул. Також перевірте обрані фільтри — вони можуть обмежувати результати.</p><button type="button" data-reset-empty-search>Скинути пошук і фільтри</button></div>';
+    lastCards = cards;
     root.querySelector('[data-reset-empty-search]')?.addEventListener('click', () => document.getElementById('clearCatalogFilters').click());
     root.querySelector('[data-retry-catalog]')?.addEventListener('click',()=>location.reload());
     document.getElementById('resultCount').textContent = productsHydrating
@@ -2191,6 +2281,10 @@ catalog = function () {
   };
 
   root._catalogDraw = draw;
+  hoverCards.addEventListener('change',draw);
+  filterPanel?.addEventListener('toggle',()=>{
+    if(filterPanel.open) renderScreenSpecificationFilters(currentRows);
+  });
   activeCatalogFilters?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-clear-catalog-filter]');
     if (!button) return;

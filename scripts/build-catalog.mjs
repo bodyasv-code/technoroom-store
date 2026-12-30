@@ -1,4 +1,5 @@
-import {build} from 'esbuild';
+import {build,transform} from 'esbuild';
+import postcss from 'postcss';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -46,7 +47,29 @@ if(styles.length!==6)throw Error('Unexpected catalog styles');
 styles.push(readFile(resolve(root,'mobile-category-menu.css'),'utf8'));
 const css=(await Promise.all(styles)).join('\n').replaceAll("url('technoroom-logo.svg')","url('/technoroom-logo.svg')");
 const style=await asset('catalog','css',css);
-html=html.replace('<!--catalog-style-->','<link id="mobile-category-menu-style" rel="stylesheet" href="'+style+'">')
+
+// Keep the server-rendered catalog and its interactive controls styled while the
+// complete sheet is in flight. Never remove rules from the cacheable stylesheet.
+// Repair a missing opening brace only in the parsed copy of the legacy admin rules.
+const initial=postcss.parse(css.replace('@media(max-width:800px).admin-nav','@media(max-width:800px){.admin-nav'));
+const names=new Set(html.match(/[\w-]+/g));
+const extra=/^(?:catalog-|product-card|product-image|product-footer|product-variants|product-placeholder|promotion-|mobile-catalog-|is-|analytics-|store-search|price|old-price|availability|add-button|empty-cart|product$|button$)/;
+initial.walkRules(rule=>{
+  const possible=rule.selectors.some(selector=>{
+    // Alternatives inside :is() and :where() need not all appear on this page.
+    if(/:(?:is|where|has|not)\(/.test(selector))return true;
+    const tokens=selector.matchAll(/[.#]([a-zA-Z_][\w-]*)/g);
+    return Array.from(tokens,match=>match[1]).every(name=>names.has(name)||extra.test(name));
+  });
+  if(!possible)rule.remove();
+});
+initial.walkAtRules(rule=>{if(rule.nodes?.length===0)rule.remove();});
+const {code:critical}=await transform(initial.toString(),{loader:'css',minify:true,charset:'utf8',target:'es2020'});
+if(/<\/style/i.test(critical))throw Error('Invalid inline catalog CSS');
+const firstPaint='<style id="catalog-initial">'+critical+'</style>'+
+  '<link id="mobile-category-menu-style" rel="stylesheet" href="'+style+'" media="print" onload="this.onload=null;this.media=\'all\'">'+
+  '<noscript><link rel="stylesheet" href="'+style+'"></noscript>';
+html=html.replace('<!--catalog-style-->',()=>firstPaint)
   .replace(/<link rel="modulepreload" href="[^"]+">/g,'')
   .replace(/<script type="module" src="store-analytics\.js[^"]*"><\/script>/,'<script type="module" src="'+startup+'"></script>')
   .replace(/<script type="module" src="catalog-layout\.js[^"]*"><\/script>/,'')

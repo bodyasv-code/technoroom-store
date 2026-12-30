@@ -10,7 +10,8 @@
     "@supabase/supabase-js": "^2.49.4"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "postcss": "8.5.35"
   }
 }
 

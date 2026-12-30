@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {previewUrl,previewAttributes} from '../public/storefront-images.js';
 import {htmlEscape} from '../public/product-seo.js';
 
@@ -22,15 +23,24 @@ test('built catalog loads the complete menu, consent, settings and app in order'
     return null;
   });
   if(html===null)return t.skip('Run the catalog build first');
-  const assets=[...html.matchAll(/(?:src|href)="(\/catalog-assets\/(?:catalog|startup)-([a-f0-9]{16})\.(?:css|js))"/g)];
+  const assets=[...html.replace(/<noscript>[\s\S]*?<\/noscript>/g,'').matchAll(/(?:src|href)="(\/catalog-assets\/(?:catalog|startup)-([a-f0-9]{16})\.(?:css|js))"/g)];
   assert.equal(assets.length,3);
   assert.match(html,/id="mobile-category-menu-style" rel="stylesheet" href="\/catalog-assets\/catalog-[a-f0-9]+\.css"/);
   assert.match(html,/catalog-start\.js[\s\S]+src="\/catalog-assets\/startup-[\s\S]+src="supabase-config\.js"[\s\S]+src="\/catalog-assets\/catalog-/);
   assert.doesNotMatch(html,/modulepreload|src="(?:store-analytics|catalog-layout|app)\.js/);
+  const critical=html.match(/<style id="catalog-initial">([\s\S]+?)<\/style>/)?.[1];
+  assert.ok(critical && gzipSync(critical).length<12*1024);
+  assert.doesNotMatch(critical,/\.admin-shell|<\/style/i);
+  assert.match(critical,/:is\(\.home-catalog-button,\s*\.catalog-menu-toggle\)/);
+  for(const selector of ['.catalog-grid','.product-card','.product-image','.mobile-catalog-panel','.catalog-filter-panel','.analytics-consent','.store-shop-header']){
+    assert.ok(critical.includes(selector),selector);
+  }
   for(const [,file,hash] of assets){
     const data=await readFile(new URL('../public'+file,import.meta.url),'utf8');
     assert.equal(createHash('sha256').update(data).digest('hex').slice(0,16),hash);
     if(file.endsWith('.css')){
+      assert.ok(html.includes(`href="${file}" media="print" onload="this.onload=null;this.media='all'"`));
+      assert.ok(html.includes(`<noscript><link rel="stylesheet" href="${file}"></noscript>`));
       assert.ok(data.includes('.mobile-catalog-panel[hidden]'));
       assert.ok(data.includes("url('/technoroom-logo.svg')"));
     }else if(file.includes('startup-')){

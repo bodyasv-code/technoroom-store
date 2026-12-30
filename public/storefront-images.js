@@ -1,4 +1,4 @@
-import {previewMap} from './storefront-preview-map.js?v=20261228-cards';
+import {previewMap} from './storefront-preview-map.js?v=20261230-mfp';
 
 const origin='https://yioxzymgswewjphkuxjs.supabase.co';
 const prefix='/storage/v1/object/public/product-images/';

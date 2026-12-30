@@ -62,7 +62,15 @@ export function renderCatalogPage(template,data,storageOrigin){
     .replace('<nav class="catalog-pagination" id="catalogPagination" aria-label="Сторінки каталогу"></nav>',()=>'<nav class="catalog-pagination" id="catalogPagination" aria-label="Сторінки каталогу">'+pagination+'</nav>');
 }
 let templatePromise;
-const templateLoader=()=>templatePromise??=readFile(new URL('./catalog-template.html',import.meta.url),'utf8').catch(error=>{templatePromise=null;throw error;});
+async function readCatalogTemplate(){
+  // Local development can serve the source modules without a production build.
+  try{return await readFile(new URL('./catalog-built-template.html',import.meta.url),'utf8');}
+  catch(error){
+    if(error.code!=='ENOENT')throw error;
+    return readFile(new URL('./catalog-template.html',import.meta.url),'utf8');
+  }
+}
+const templateLoader=()=>templatePromise??=readCatalogTemplate().catch(error=>{templatePromise=null;throw error;});
 export function createCatalogPageHandler({clientFactory=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(resource,options)=>fetch(resource,{...options,signal:AbortSignal.timeout(10000)})}}),loadTemplate=templateLoader,storageOrigin=()=>process.env.SUPABASE_URL}={}){
   return async(req,res)=>{
     res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('X-Content-Type-Options','nosniff');

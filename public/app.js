@@ -1,4 +1,4 @@
-import {previewAttributes} from './storefront-images.js?v=20261228';
+import {previewAttributes} from './storefront-images.js?v=20261230-mfp';
 import {loadStorefrontSelection} from './storefront-selection.js?v=20261227-speed';
 import {catalogSeoDetails,updateCatalogSeo,catalogPaginationMarkup} from './catalog-seo.js?v=20261227-navigation';
 import {catalogCategoryScope,canonicalCategorySlug} from './catalog-category-scope.js?v=20261124-categories';

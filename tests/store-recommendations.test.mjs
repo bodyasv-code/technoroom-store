@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {recommendedProducts,catalogAlternatives} from '../public/store-recommendations.js';
 import {productAvailability} from '../public/product-seo.js';
+import {previewAttributes} from '../public/storefront-images.js';
 import {formatProductPrice} from '../public/store-pricing.js';
 const product=(id,extra={})=>({id,name:'Live product '+id,type:'printers',price:100,stock:true,image:'photo.jpg',...extra});
 const rows=[product(20),product(21),product(22,{image:null}),product(23,{type:'audio'}),product(24,{parentProductId:20}),product(25,{stock:false}),product(26,{price:0}),product(27,{price:-1})];
@@ -25,7 +26,7 @@ assert.ok(!source.includes('[0, 700, 1800]'));
 const block=source.slice(source.indexOf('const recommendationEscape'),source.indexOf('/* Каталог будується за реальним деревом'));
 const events=new Map(),storage=new Map();let root=null;
 const main={append(node){root=node;}};
-const context={productAvailability,formatProductPrice,products:[],productsLoaded:false,isProductPage:true,catalogProductScope:'all',location:{search:'?id=20'},URLSearchParams,
+const context={productAvailability,formatProductPrice,previewAttributes,products:[],productsLoaded:false,isProductPage:true,catalogProductScope:'all',location:{search:'?id=20'},URLSearchParams,
  recommendedProducts,get:id=>context.products.find(row=>Number(row.id)===Number(id)),imageUrl:row=>row.image||'',salePrice:row=>row.price,money:String,
  localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
  document:{querySelector:selector=>selector==='main'?main:root,createElement:()=>({innerHTML:'',remove(){root=null;}}),addEventListener:(name,callback)=>events.set(name,callback)}};
@@ -41,6 +42,9 @@ assert.equal(JSON.parse(storage.get('technoroom-recently-viewed'))[0],20);
 // Full hydration replaces the first screen and updates recommendations again.
 context.products=[product(20),product(30)];events.get('technoroom:catalog-ready')();
 assert.ok(root.innerHTML.includes('Live product 30'));assert.ok(!root.innerHTML.includes('Live product 21'));
+const pictured=vm.runInContext("recommendationImage({name:'БФП',image:'https://yioxzymgswewjphkuxjs.supabase.co/storage/v1/object/public/product-images/products/import-4755-1791491225191-0.jpg'})",context);
+assert.match(pictured,/src="\/previews\/[a-f0-9]{20}\.webp" data-original-image="https:/);
+assert.match(pictured,/loading="lazy".*fetchpriority="low"/);
 context.products=[product(20,{stock:false,stockQuantity:0,supplierStockUncertain:true})];context.refresh();
 assert.ok(root.innerHTML.includes('Наявність уточнюється'));assert.ok(!root.innerHTML.includes('Немає в наявності'));
 context.products=[product(20,{stock:true,stockQuantity:2,supplierStockUncertain:true})];context.refresh();

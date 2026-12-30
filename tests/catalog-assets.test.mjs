@@ -23,6 +23,25 @@ test('built catalog loads the complete menu, consent, settings and app in order'
     return null;
   });
   if(html===null)return t.skip('Run the catalog build first');
+  assert.doesNotMatch(html,/fonts\.(?:googleapis|gstatic)\.com/);
+  const fonts=html.match(/<style id="catalog-fonts">([\s\S]+?)<\/style>/)?.[1];
+  assert.ok(fonts?.includes('font-display: swap'));
+  const preloaded=[...html.matchAll(/as="font" type="font\/woff2" crossorigin href="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(preloaded.length,2);
+  for(const subset of ['cyrillic','latin']){
+    const href=preloaded.find(p=>p.startsWith('/catalog-assets/manrope-'+subset+'-'));
+    assert.ok(href && fonts.includes('url('+href+')'));
+  }
+  assert.match(fonts,/U\+400-45F/);
+  assert.match(fonts,/U\+490-491/);
+  assert.equal(fonts.match(/U\+20(?:,|-7E)/g)?.length,1);
+  assert.equal(fonts.match(/U\+20B4/g)?.length,1);
+  for(const [,file,hash] of fonts.matchAll(/url\((\/catalog-assets\/manrope-[\w-]+-([a-f0-9]{16})\.woff2)\)/g)){
+    const data=await readFile(new URL('../public'+file,import.meta.url));
+    assert.equal(data.toString('ascii',0,4),'wOF2');
+    assert.equal(createHash('sha256').update(data).digest('hex').slice(0,16),hash);
+  }
+  assert.match(await readFile(new URL('../public/catalog-assets/manrope-LICENSE.txt',import.meta.url),'utf8'),/SIL Open Font License/i);
   const assets=[...html.replace(/<noscript>[\s\S]*?<\/noscript>/g,'').matchAll(/(?:src|href)="(\/catalog-assets\/(?:catalog|startup)-([a-f0-9]{16})\.(?:css|js))"/g)];
   assert.equal(assets.length,3);
   assert.match(html,/id="mobile-category-menu-style" rel="stylesheet" href="\/catalog-assets\/catalog-[a-f0-9]+\.css"/);

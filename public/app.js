@@ -938,7 +938,7 @@ const preferredVariantFor = (product) => {
     || product;
 };
 const hoverCards = window.matchMedia('(hover:hover)');
-card = (product) => {
+card = (product, position = -1) => {
   const variants = productVariantsFor(product);
   const displayProduct = variants.length ? preferredVariantFor(product) : product;
   const state = availability(displayProduct);
@@ -947,15 +947,18 @@ card = (product) => {
   const brand = catalogCardEscape(product.brand || 'TECHNOROOM');
   const picturedProduct = product.image ? product : displayProduct;
   const source = imageUrl(picturedProduct);
+  const inCatalog = Boolean(document.getElementById('catalogGrid'));
+  const priority = inCatalog && position >= 0 && position < 2;
+  const loading = priority ? 'loading="eager" fetchpriority="high"' : 'loading="lazy" decoding="async"';
   const preview = source
-    ? `<img ${previewAttributes(source,"card",catalogCardEscape,picturedProduct.image)} alt="${name}" loading="lazy" decoding="async" draggable="false">`
+    ? `<img ${previewAttributes(source,"card",catalogCardEscape,picturedProduct.image)} alt="${name}" ${loading} draggable="false">`
     : '<div class="product-placeholder"><span>Фото товару<br>з’явиться незабаром</span></div>';
 
   const currentPrice = salePrice(displayProduct);
   const promotionBadge = promotion ? '<span class="sale-badge">' + (promotion.discount_type === 'percent' ? '-' + Number(promotion.discount_value) + '%' : 'АКЦІЯ') + '</span>' : '';
   const variantsCount = variants.length;
   const variantsNote = variantsCount ? '<span class="product-variants-note">Варіантів: ' + variantsCount + '</span>' : '';
-  const showPreview = hoverCards.matches || !document.getElementById('catalogGrid');
+  const showPreview = hoverCards.matches || !inCatalog;
   const previewSpecs = showPreview ? displaySpecificationEntries(displayProduct)
     .slice(0, 4)
     .map(([key, value]) => '<li><span>' + catalogCardEscape(key) + '</span><b>' + catalogCardEscape(value) + '</b></li>')
@@ -1453,7 +1456,7 @@ const rememberCurrentProduct = () => {
 const recommendationImage = product => {
   const source = imageUrl(product);
   return source
-    ? '<img src="' + source + '" alt="' + recommendationEscape(product.name) + '" loading="lazy" draggable="false">'
+    ? '<img ' + previewAttributes(source,'card',recommendationEscape,product.image) + ' alt="' + recommendationEscape(product.name) + '" loading="lazy" decoding="async" fetchpriority="low" draggable="false">'
     : '<span>Фото товару<br>з’явиться незабаром</span>';
 };
 const recommendationCard = product => {

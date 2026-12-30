@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {PRICE_ON_REQUEST,hasProductPrice,formatProductPrice,discountedPrice} from '../public/store-pricing.js';
 import {productAvailability,productSeoDetails,selectProductForPage,htmlEscape} from '../public/product-seo.js';
 import {renderProductPage} from '../server/product-page.js';
+import {previewAttributes} from '../public/storefront-images.js';
 
 const product={id:4760,name:'Базовий блок Xerox AltaLink',sku:'B8201V_F',brand:'Xerox',category:'office-mfp-mono',price:0,stock_quantity:1,is_active:true};
 const template=await readFile(new URL('../server/product-template.html',import.meta.url),'utf8');
@@ -42,7 +43,7 @@ test('first HTML and Product metadata never advertise an unpriced product as fre
 });
 
 test('the actual catalog card and hover view use quote actions while positive-price cards retain purchase controls',()=>{
-  const start=app.indexOf('card = (product) => {'),end=app.indexOf('// Для проекційних екранів',start);
+  const start=app.indexOf('card = (product,'),end=app.indexOf('// Для проекційних екранів',start);
   assert.ok(start>0&&end>start);
   const cardSource=app.slice(start,end).trim().replace(/^card = /,'').replace(/;$/,'');
   const hoverCards={matches:true};
@@ -51,7 +52,7 @@ test('the actual catalog card and hover view use quote actions while positive-pr
     productVariantsFor:()=>[],preferredVariantFor:row=>row,
     availability:productAvailability,promotionFor:()=>null,salePrice:row=>Number(row.price)||0,
     hasProductPrice,formatProductPrice,catalogCardEscape:htmlEscape,compactProductName:name=>name,
-    imageUrl:()=>'',displaySpecificationEntries:()=>[],isProjectorProduct:()=>false,
+    imageUrl:row=>row.image||'',previewAttributes,displaySpecificationEntries:()=>[],isProjectorProduct:()=>false,
     money:value=>new Intl.NumberFormat('uk-UA').format(value)+' ₴'
   });
   const quote=card(product);
@@ -61,6 +62,9 @@ test('the actual catalog card and hover view use quote actions while positive-pr
   const priced=card({...product,price:125});
   assert.match(priced,/125 ₴/);assert.match(priced,/data-add="4760"/);assert.doesNotMatch(priced,/data-inquiry=/);
   hoverCards.matches=false;
+  const pictured={...product,image:'/products/example.jpg'};
+  for(const index of [0,1])assert.match(card(pictured,index),/loading="eager" fetchpriority="high"/);
+  assert.match(card(pictured,2),/loading="lazy"/);
   const mobile=card(product);
   assert.equal((mobile.match(/data-inquiry="4760"/g)||[]).length,1);
   assert.match(mobile,/Ціна за запитом/);

@@ -1,6 +1,6 @@
 {
   "buildCommand": "node scripts/build-catalog.mjs",
-  "outputDirectory": "public",
+  "outputDirectory": "dist",
   "cleanUrls": true,
   "redirects": [{"source":"/product.html","destination":"/product","permanent":true},{"source":"/catalog.html","destination":"/catalog","permanent":true}],
   "rewrites": [{"source":"/product","destination":"/api/sitemap?view=product"},{"source":"/catalog","destination":"/api/sitemap?view=catalog"},{"source":"/sitemap.xml","destination":"/api/sitemap"},{"source":"/google-merchant.xml","destination":"/api/sitemap?format=merchant"}],

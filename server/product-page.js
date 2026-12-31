@@ -100,7 +100,14 @@ export function renderProductPage(template,data,{storageOrigin,now=Date.now()}={
 }
 
 let templatePromise;
-function loadTemplate(){return templatePromise??=readFile(new URL('./product-template.html',import.meta.url),'utf8').catch(error=>{templatePromise=null;throw error;});}
+async function readTemplate(){
+  try{return await readFile(new URL('./product-built-template.html',import.meta.url),'utf8');}
+  catch(error){
+    if(error.code!=='ENOENT')throw error;
+    return readFile(new URL('./product-template.html',import.meta.url),'utf8');
+  }
+}
+function loadTemplate(){return templatePromise??=readTemplate().catch(error=>{templatePromise=null;throw error;});}
 export function createProductPageHandler({clientFactory=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}),templateLoader=loadTemplate,storageOrigin=()=>process.env.SUPABASE_URL,now=()=>Date.now()}={}) {
   return async function handler(req,res){
     res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('X-Content-Type-Options','nosniff');

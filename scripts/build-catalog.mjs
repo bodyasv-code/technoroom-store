@@ -1,7 +1,7 @@
 import {build,transform} from 'esbuild';
 import postcss from 'postcss';
 import {createHash} from 'node:crypto';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
 const root=resolve('public');
@@ -58,55 +58,79 @@ async function catalogFonts(){
   return preloads.join('')+'<style id="catalog-fonts">'+faces.toString()+'</style>';
 }
 
-let html=await readFile('server/catalog-template.html','utf8');
-const fonts=await catalogFonts();
-html=html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">[\s\S]*?<\/noscript>/,'')
-  .replace('</title>',()=>'</title>'+fonts);
-const [startup,app]=await Promise.all([
+// Reuse the same cached application when navigating home → catalog → product.
+const [fonts,startup,app]=await Promise.all([
+  catalogFonts(),
   bundle('startup',['store-analytics.js','catalog-layout.js']),
-  bundle('catalog',['app.js'])
+  bundle('catalog',['app.js','articles.js'])
 ]);
-// Combine the local styles in their original cascade order. Keep the external font separate.
-const styles=[];
-html=html.replace(/<link rel="stylesheet" href="([\w-]+\.css)\?[^"]*">|<style>([\s\S]*?)<\/style>/g,
-  (_,file,inline)=>{
-    styles.push(file?readFile(resolve(root,file),'utf8'):inline);
-    return styles.length===1?'<!--catalog-style-->':'';
-  });
-if(styles.length!==6)throw Error('Unexpected catalog styles');
-// The menu otherwise requests its CSS relative to the JS bundle via import.meta.url.
-styles.push(readFile(resolve(root,'mobile-category-menu.css'),'utf8'));
-const css=(await Promise.all(styles)).join('\n').replaceAll("url('technoroom-logo.svg')","url('/technoroom-logo.svg')");
-const style=await asset('catalog','css',css);
 
-// Keep the server-rendered catalog and its interactive controls styled while the
-// complete sheet is in flight. Never remove rules from the cacheable stylesheet.
-// Repair a missing opening brace only in the parsed copy of the legacy admin rules.
-const initial=postcss.parse(css.replace('@media(max-width:800px).admin-nav','@media(max-width:800px){.admin-nav'));
-const names=new Set(html.match(/[\w-]+/g));
-const extra=/^(?:catalog-|product-card|product-image|product-footer|product-variants|product-placeholder|promotion-|mobile-catalog-|is-|analytics-|store-search|price|old-price|availability|add-button|empty-cart|product$|button$)/;
-initial.walkRules(rule=>{
-  const possible=rule.selectors.some(selector=>{
-    // Alternatives inside :is() and :where() need not all appear on this page.
-    if(/:(?:is|where|has|not)\(/.test(selector))return true;
-    const tokens=selector.matchAll(/[.#]([a-zA-Z_][\w-]*)/g);
-    return Array.from(tokens,match=>match[1]).every(name=>names.has(name)||extra.test(name));
+async function buildPage(page,source){
+  let html=await readFile(source,'utf8');
+  html=html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">[\s\S]*?<\/noscript>/,'')
+    .replace('</title>',()=>'</title>'+fonts);
+  // Combine the local styles in their original cascade order.
+  const styles=[];
+  html=html.replace(/<link rel="stylesheet" href="([\w-]+\.css)\?[^"]*">|<style>([\s\S]*?)<\/style>/g,
+    (_,file,inline)=>{
+      styles.push(file?readFile(resolve(root,file),'utf8'):inline);
+      return styles.length===1?'<!--page-style-->':'';
+    });
+  if(styles.length!==(page==='home'?5:6))throw Error('Unexpected styles in '+page);
+  // The menu otherwise requests its CSS relative to the JS bundle via import.meta.url.
+  styles.push(readFile(resolve(root,'mobile-category-menu.css'),'utf8'));
+  const css=(await Promise.all(styles)).join('\n').replaceAll("url('technoroom-logo.svg')","url('/technoroom-logo.svg')");
+  const style=await asset(page,'css',css);
+
+  // Keep the first screen and its interactive controls styled while the
+  // complete sheet is in flight. Never remove rules from the cacheable stylesheet.
+  // Repair a missing opening brace only in the parsed copy of the legacy admin rules.
+  const initial=postcss.parse(css.replace('@media(max-width:800px).admin-nav','@media(max-width:800px){.admin-nav'));
+  const names=new Set(html.match(/[\w-]+/g));
+  const extra=/^(?:catalog-|product-card|product-image|product-footer|product-variants|product-placeholder|promotion-|mobile-catalog-|is-|analytics-|store-search|price|old-price|availability|add-button|empty-cart|product$|button$)/;
+  const dynamic={
+    home:/^(?:home-|hero-|article-|articles-|store-intro)/,
+    product:/^(?:product-|detail-|gallery-|spec-|section-kicker|image-lightbox)/,
+  }[page];
+  initial.walkRules(rule=>{
+    const possible=rule.selectors.some(selector=>{
+      // Alternatives inside :is() and :where() need not all appear on this page.
+      if(/:(?:is|where|has|not)\(/.test(selector))return true;
+      const tokens=selector.matchAll(/[.#]([a-zA-Z_][\w-]*)/g);
+      return Array.from(tokens,match=>match[1]).every(name=>names.has(name)||extra.test(name)||dynamic?.test(name));
+    });
+    if(!possible)rule.remove();
   });
-  if(!possible)rule.remove();
-});
-initial.walkAtRules(rule=>{if(rule.nodes?.length===0)rule.remove();});
-const {code:critical}=await transform(initial.toString(),{loader:'css',minify:true,charset:'utf8',target:'es2020'});
-if(/<\/style/i.test(critical))throw Error('Invalid inline catalog CSS');
-const firstPaint='<style id="catalog-initial">'+critical+'</style>'+
-  '<link id="mobile-category-menu-style" rel="stylesheet" href="'+style+'" media="print" onload="this.onload=null;this.media=\'all\'">'+
-  '<noscript><link rel="stylesheet" href="'+style+'"></noscript>';
-html=html.replace('<!--catalog-style-->',()=>firstPaint)
-  .replace(/<link rel="modulepreload" href="[^"]+">/g,'')
-  .replace(/<script type="module" src="store-analytics\.js[^"]*"><\/script>/,'<script type="module" src="'+startup+'"></script>')
-  .replace(/<script type="module" src="catalog-layout\.js[^"]*"><\/script>/,'')
-  .replace(/src="app\.js\?[^"]*"/,'src="'+app+'"');
-if(!html.includes(startup)||!html.includes(app)||!html.includes(style)||
-   !html.includes('src="supabase-config.js"')||html.indexOf('src="supabase-config.js"')>html.indexOf(app)){
-  throw Error('Catalog template changed, check script order');
+  initial.walkAtRules(rule=>{if(rule.nodes?.length===0)rule.remove();});
+  const {code:critical}=await transform(initial.toString(),{loader:'css',minify:true,charset:'utf8',target:'es2020'});
+  if(/<\/style/i.test(critical))throw Error('Invalid inline CSS');
+  const firstPaint='<style id="'+page+'-initial">'+critical+'</style>'+
+    '<link id="mobile-category-menu-style" rel="stylesheet" href="'+style+'" media="print" onload="this.onload=null;this.media=\'all\'">'+
+    '<noscript><link rel="stylesheet" href="'+style+'"></noscript>';
+  html=html.replace('<!--page-style-->',()=>firstPaint)
+    .replace(/<link rel="modulepreload" href="[^"]+">/g,'')
+    .replace(/<script type="module" src="store-analytics\.js[^"]*"><\/script>/,'')
+    .replace(/<script type="module" src="articles\.js[^"]*"><\/script>/,'')
+    .replace(/<script (?:defer )?src="supabase-config\.js"><\/script>/,
+      '<script type="module" src="'+startup+'"></script><script defer src="supabase-config.js"></script>')
+    .replace(/<script type="module" src="catalog-layout\.js[^"]*"><\/script>/,'')
+    .replace(/src="app\.js\?[^"]*"/,'src="'+app+'"');
+  if(!html.includes(startup)||!html.includes(app)||!html.includes(style)||
+     html.indexOf(startup)>html.indexOf('src="supabase-config.js"')||html.indexOf('src="supabase-config.js"')>html.indexOf(app)){
+    throw Error('Unexpected script order in '+page);
+  }
+  return html;
 }
-await writeFile('server/catalog-built-template.html',html);
+
+const [catalog,product,home]=await Promise.all([
+  buildPage('catalog','server/catalog-template.html'),
+  buildPage('product','server/product-template.html'),
+  buildPage('home','public/index.html')
+]);
+// Preserve the unbundled homepage for local development and repeated builds.
+await cp(root,resolve('dist'),{recursive:true});
+await Promise.all([
+  writeFile('dist/index.html',home),
+  writeFile('server/catalog-built-template.html',catalog),
+  writeFile('server/product-built-template.html',product)
+]);

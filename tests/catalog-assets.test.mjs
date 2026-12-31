@@ -5,6 +5,51 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {previewUrl,previewAttributes} from '../public/storefront-images.js';
 import {htmlEscape} from '../public/product-seo.js';
+import {renderProductPage} from '../server/product-page.js';
+
+test('built home and product pages ship first paint, local assets and independent product metadata',async t=>{
+  const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+  const home=await read('dist/index.html').catch(error=>{
+    if(error.code!=='ENOENT')throw error;
+    return null;
+  });
+  if(home===null)return t.skip('Run the storefront build first');
+  assert.equal(JSON.parse(await read('vercel.json')).outputDirectory,'dist');
+  const product=await read('server/product-built-template.html');
+  const catalog=await read('server/catalog-built-template.html');
+  const bundle=html=>html.match(/src="(\/catalog-assets\/catalog-[\da-f]+\.js)"/)?.[1];
+  assert.ok(bundle(product));
+  assert.equal(bundle(product),bundle(catalog));
+  assert.equal(bundle(home),bundle(catalog));
+  assert.ok((await read('dist'+bundle(home))).includes('articles-section'));
+  for(const [page,html,selectors] of [
+    ['home',home,['.store-intro','.home-hero','.article-card']],
+    ['product',product,['.product-detail-visual','.product-showcase','.product-buy-card']]
+  ]){
+    assert.doesNotMatch(html,/fonts\.(?:googleapis|gstatic)\.com|src="(?:articles|app|store-analytics)\.js/);
+    assert.equal(html.match(/as="font"/g)?.length,2);
+    assert.match(html,/src="\/catalog-assets\/startup-[^"]+"[\s\S]*src="supabase-config.js"[\s\S]*src="\/catalog-assets\/(?:catalog|home)-/);
+    const critical=html.split('<style id="'+page+'-initial">')[1]?.split('</style>')[0];
+    assert.ok(critical && gzipSync(critical).length<16*1024);
+    for(const selector of [...selectors,'.analytics-consent','.mobile-catalog-panel']){
+      assert.ok(critical.includes(selector),selector);
+    }
+    const style=html.match(/id="mobile-category-menu-style" rel="stylesheet" href="([^"]+)"/)?.[1];
+    assert.ok(style?.startsWith('/catalog-assets/'+page+'-'));
+    assert.ok(html.includes('<noscript><link rel="stylesheet" href="'+style+'"></noscript>'));
+    const files=new Set([...html.matchAll(/\/catalog-assets\/[\w-]+\.(?:js|css|woff2)/g)].map(m=>m[0]));
+    for(const file of files){
+      const bytes=await readFile(new URL('../dist'+file,import.meta.url));
+      assert.ok(file.includes(createHash('sha256').update(bytes).digest('hex').slice(0,16)));
+      if(file.endsWith('.js'))assert.ok(!bytes.includes('https://cdn.jsdelivr.net/npm/@supabase/supabase-js'));
+    }
+  }
+  const item={id:439,category:'projectors',name:'Test Product',sku:'A1',price:100,stock_quantity:2,in_stock:true,is_active:true,image_path:'products/hero.jpg'};
+  const html=renderProductPage(product,{item,base:item,variants:[],categories:[],promotions:[],promotionLinks:new Map()},{storageOrigin:'https://example.test'});
+  assert.match(html,/<title>[^<]*Test Product[^<]*<\/title><link rel="preload" as="image" fetchpriority="high" href="[^"]+\/products\/hero.jpg">/);
+  assert.match(html,/data-server-rendered="true"/);
+  assert.match(html,/application\/ld\+json/);
+});
 
 test('MFP card thumbnails keep the original URL for full size and fallback',()=>{
   const source='https://yioxzymgswewjphkuxjs.supabase.co/storage/v1/object/public/product-images/products/import-4755-1791491225191-0.jpg';

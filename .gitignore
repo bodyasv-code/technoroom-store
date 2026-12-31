@@ -1,2 +1,4 @@
 public/catalog-assets/
 server/catalog-built-template.html
+server/product-built-template.html
+/dist/

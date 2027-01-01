@@ -28,7 +28,7 @@ import {catalogResultState, catalogCountLabel} from './catalog-loading-state.js?
 import {catalogRequestScope, catalogCacheKey, mergeCatalogRows, applyCatalogScope, cartProductIds} from './catalog-scope.js?v=20261013-cart-ids';
 import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice} from './store-pricing.js?v=20261127-price-request';
 import {formatCheckoutPhone, validCheckoutPhone} from './checkout-phone.js?v=20261013-checkout-usability';
-import {attachStoreSearch, searchScore, storeSearchFilter} from './store-search.js?v=20261227-compact';
+import {attachStoreSearch, rankStoreProducts, storeSearchFilter} from './store-search.js?v=20261231-models';
 import {restoreCart, quantityIssue, cartRowsForDisplay, changeQuantity} from './cart-quantity.js';
 import {resolveProjectorSpecifications, isProjectorProduct, normalizeProjectorLightSource, projectorResolutionLabel, projectorResolutionFilterValue, compareProjectorResolutions} from './projector-specs.js?v=20261228';
 import {normalizeSpecificationEntries, normalizeSpecifications} from './specification-normalization.js?v=20261228';
@@ -445,12 +445,13 @@ const storeProductFromRow = (rawItem) => {
   };
 };
 
-async function lookupStoreSearch(query) {
+async function lookupStoreSearch(query,similarFilter) {
   if (document.getElementById('catalogGrid') && productsLoaded && !productsHydrating && !catalogLoadFailed && catalogProductScope==='all') return null;
+  const fields='id,sku,name,brand,price,category,image_path,in_stock,stock_quantity,availability_status,supplier_available_quantity,supplier_stock_uncertain';
   let request = supabase.from('products')
-    .select('id,sku,name,brand,price,description,category,image_path,in_stock,stock_quantity,availability_status,supplier_available_quantity,supplier_stock_uncertain')
+    .select(similarFilter?fields:fields+',description')
     .eq('is_active', true).is('parent_product_id', null);
-  const filter = storeSearchFilter(query);
+  const filter = similarFilter || storeSearchFilter(query);
   if (!filter) return [];
   request = request.or(filter);
   const {data,error} = await request.limit(100);
@@ -2235,10 +2236,8 @@ catalog = function () {
     const searchQuery = readableText(search.value);
     let shown = categoryProducts.filter((product) => {
       const promotion = (saleOnly || promotionOnly) && (promotionFor(product) || promotionByProductLink(product));
-      const searchRank = searchQuery ? searchScore({...product, name:readableText(product.name), brand:readableText(product.brand), description:readableText(product.description)}, searchQuery) : 0;
       return (!saleOnly || Boolean(promotion))
         && (!promotionOnly || Number(promotion?.id) === promotionOnly)
-        && searchRank >= 0
         && (!(restoredBrand||brand.value) || cleanBrand(product.brand) === (restoredBrand||brand.value))
         && (!priceMin?.value || Number(product.price) >= Number(priceMin.value))
         && (!price.value || Number(product.price) <= Number(price.value))
@@ -2246,6 +2245,8 @@ catalog = function () {
         && matchesSelectedScreenSpecifications(product)
         && matchesLuminousFlux(product);
     });
+    const ranking=searchQuery ? rankStoreProducts(shown,searchQuery,{allowSimilar:!productsHydrating&&!catalogLoadFailed}) : null;
+    if(ranking) shown=[...ranking.scores.keys()];
     // Товари, які можна купити зараз, завжди мають бути над недоступними.
     // Вибране сортування працює вже всередині кожної групи наявності.
     const availabilityRank = (product) => {
@@ -2259,11 +2260,10 @@ catalog = function () {
       if (sort.value === 'price-asc') return left.price - right.price;
       if (sort.value === 'price-desc') return right.price - left.price;
       if (sort.value === 'name') return left.name.localeCompare(right.name, 'uk');
-      if (searchQuery) return searchScore(right, searchQuery) - searchScore(left, searchQuery);
       return 0;
     };
     shown.sort((left, right) => (searchQuery && !['newest','price-asc','price-desc','name'].includes(sort.value)
-      ? searchScore(right, searchQuery) - searchScore(left, searchQuery) : 0)
+      ? ranking.scores.get(right) - ranking.scores.get(left) : 0)
       || availabilityRank(left) - availabilityRank(right) || secondarySort(left, right));
     const size = Number(pageSize?.value || 12);
     const pages = Math.max(1, Math.ceil(shown.length / size));
@@ -2287,7 +2287,8 @@ catalog = function () {
     root.querySelector('[data-retry-catalog]')?.addEventListener('click',()=>location.reload());
     document.getElementById('resultCount').textContent = productsHydrating
       ? (catalogProductScope==='all'?'Завантажуємо решту каталогу…':'Завантажуємо решту товарів категорії…')
-      : catalogLoadFailed ? 'Каталог завантажено не повністю. Оновіть сторінку для повторної спроби.' : catalogCountLabel(shown.length);
+      : catalogLoadFailed ? 'Каталог завантажено не повністю. Оновіть сторінку для повторної спроби.'
+      : (ranking?.approximate?'Можливі збіги · перевірте модель · ':'')+catalogCountLabel(shown.length);
     bind(root);
     if(!projectorCollectionPending){
       const url=catalogFilterUrl(location.href,{min:priceMin?.value||'0',max:price.value,brand:restoredBrand??brand.value,search:search.value,stock:stock.checked,sort:sort.value,size,page,specs:[...selectedScreenSpecifications].map(([id,values])=>[id,[...values]]),fluxMin:selectedLuminousFlux.min,fluxMax:selectedLuminousFlux.max});

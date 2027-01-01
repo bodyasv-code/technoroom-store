@@ -67,8 +67,10 @@ const [fonts,startup,app]=await Promise.all([
 
 async function buildPage(page,source){
   let html=await readFile(source,'utf8');
-  html=html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">[\s\S]*?<\/noscript>/,'')
-    .replace('</title>',()=>'</title>'+fonts);
+  if(html.includes('https://fonts.googleapis.com')){
+    html=html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">[\s\S]*?<\/noscript>/,'')
+      .replace('</title>',()=>'</title>'+fonts);
+  }
   // Combine the local styles in their original cascade order.
   const styles=[];
   html=html.replace(/<link rel="stylesheet" href="([\w-]+\.css)\?[^"]*">|<style>([\s\S]*?)<\/style>/g,
@@ -76,7 +78,8 @@ async function buildPage(page,source){
       styles.push(file?readFile(resolve(root,file),'utf8'):inline);
       return styles.length===1?'<!--page-style-->':'';
     });
-  if(styles.length!==(page==='home'?5:6))throw Error('Unexpected styles in '+page);
+  const expectedStyles={home:5,product:6,catalog:6,checkout:3};
+  if(styles.length!==expectedStyles[page])throw Error('Unexpected styles in '+page);
   // The menu otherwise requests its CSS relative to the JS bundle via import.meta.url.
   styles.push(readFile(resolve(root,'mobile-category-menu.css'),'utf8'));
   const css=(await Promise.all(styles)).join('\n').replaceAll("url('technoroom-logo.svg')","url('/technoroom-logo.svg')");
@@ -91,6 +94,7 @@ async function buildPage(page,source){
   const dynamic={
     home:/^(?:home-|hero-|article-|articles-|store-intro)/,
     product:/^(?:product-|detail-|gallery-|spec-|section-kicker|image-lightbox)/,
+    checkout:/^(?:checkout-|cart-|payment-|active$|storefront-recommendation)/,
   }[page];
   initial.walkRules(rule=>{
     const possible=rule.selectors.some(selector=>{
@@ -122,15 +126,17 @@ async function buildPage(page,source){
   return html;
 }
 
-const [catalog,product,home]=await Promise.all([
+const [catalog,product,home,checkout]=await Promise.all([
   buildPage('catalog','server/catalog-template.html'),
   buildPage('product','server/product-template.html'),
-  buildPage('home','public/index.html')
+  buildPage('home','public/index.html'),
+  buildPage('checkout','public/checkout.html')
 ]);
 // Preserve the unbundled homepage for local development and repeated builds.
 await cp(root,resolve('dist'),{recursive:true});
 await Promise.all([
   writeFile('dist/index.html',home),
+  writeFile('dist/checkout.html',checkout),
   writeFile('server/catalog-built-template.html',catalog),
   writeFile('server/product-built-template.html',product)
 ]);

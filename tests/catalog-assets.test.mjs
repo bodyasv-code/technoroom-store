@@ -16,11 +16,19 @@ test('built home and product pages ship first paint, local assets and independen
   if(home===null)return t.skip('Run the storefront build first');
   assert.equal(JSON.parse(await read('vercel.json')).outputDirectory,'dist');
   const product=await read('server/product-built-template.html');
+  const checkout=await read('dist/checkout.html');
   const catalog=await read('server/catalog-built-template.html');
   const bundle=html=>html.match(/src="(\/catalog-assets\/catalog-[\da-f]+\.js)"/)?.[1];
   assert.ok(bundle(product));
   assert.equal(bundle(product),bundle(catalog));
   assert.equal(bundle(home),bundle(catalog));
+  assert.equal(bundle(checkout),bundle(catalog));
+  assert.match(checkout,/id="checkout-initial"/);
+  assert.match(checkout,/id="mobile-category-menu-style" rel="stylesheet" href="\/catalog-assets\/checkout-/);
+  assert.doesNotMatch(checkout,/as="font"|src="app\.js|src="store-analytics\.js/);
+  assert.match(checkout,/checkout-submit" type="submit" disabled/);
+  assert.equal(checkout.match(/<form id="checkoutForm">[\s\S]*?<\/form>/)?.[0],
+    (await read('public/checkout.html')).match(/<form id="checkoutForm">[\s\S]*?<\/form>/)?.[0]);
   assert.ok((await read('dist'+bundle(home))).includes('articles-section'));
   for(const [page,html,selectors] of [
     ['home',home,['.store-intro','.home-hero','.article-card']],

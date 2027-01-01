@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import {applyCustomerProductPolicy} from '../public/product-content-policy.js';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-import {loadStorefrontSelection} from '../public/storefront-selection.js';
+import {loadCheckoutCart,loadStorefrontSelection} from '../public/storefront-selection.js';
 import {previewMap} from '../public/storefront-preview-map.js';
 import {previewUrl,previewAttributes,restoreOriginal} from '../public/storefront-images.js';
 import {htmlEscape} from '../public/product-seo.js';
@@ -90,6 +90,26 @@ function client({selectionError=false,extrasError=false}={}){
   }};
 }
 const options={columns:'id,price',cart:[],recentIds:[],checkout:false};
+test('checkout can render before optional requests and missing rows cannot reappear',async()=>{
+  const db=client(),cart=[{productId:2,quantity:2},{productId:3}];
+  const panel=await loadCheckoutCart(db,{...options,cart,recentIds:[3,2,99]});
+  assert.deepEqual(db.calls,[[2,3]]);
+  assert.equal(panel.rows[0].price,12);
+  cart.length=0;
+  assert.deepEqual(await panel.suggestions(),[{id:1},{id:99}]);
+  assert.deepEqual(db.calls,[[2,3],12,[99]]);
+  assert.equal(panel.rows[0].price,12);
+});
+test('an empty cart is immediate and an unavailable cart lookup never uses recommendations',async()=>{
+  const db=client({selectionError:true});
+  const empty=await loadCheckoutCart(db,options);
+  assert.deepEqual(db.calls,[]);
+  assert.deepEqual(empty.rows,[]);
+  assert.deepEqual(await empty.suggestions(),[]);
+  const broken=client({extrasError:true});
+  await assert.rejects(loadCheckoutCart(broken,{...options,cart:[439]}),/cart/);
+  assert.deepEqual(broken.calls,[[439]]);
+});
 test('fresh homepage skips a full sweep, including on an empty cart',async()=>{
   const db=client();await loadStorefrontSelection(db,options);
   assert.deepEqual(db.calls,[60]);

@@ -1,5 +1,5 @@
 import {previewAttributes} from './storefront-images.js?v=20261230-mfp';
-import {loadStorefrontSelection} from './storefront-selection.js?v=20261227-speed';
+import {loadCheckoutCart,loadStorefrontSelection} from './storefront-selection.js?v=20261231-cart';
 import {catalogSeoDetails,updateCatalogSeo,catalogPaginationMarkup} from './catalog-seo.js?v=20261227-navigation';
 import {catalogCategoryScope,canonicalCategorySlug} from './catalog-category-scope.js?v=20261124-categories';
 import {readableText,compactProductName,productAvailability,selectProductForPage,productSeoDetails,updateProductSeo,productBreadcrumbMarkup} from './product-seo.js?v=20261127-price-request';
@@ -424,7 +424,7 @@ schema.textContent = JSON.stringify({
 
 document.head.appendChild(schema); const specs = item.specifications ? Object.entries(item.specifications).map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('') : `<div><dt>Характеристики</dt><dd>${item.details || 'Уточнюйте у менеджера'}</dd></div>`; root.innerHTML = `<div class="product-detail-visual ${item.type}"><div class="product-image ${item.type}">${image(item)}</div></div><div class="product-detail-copy"><p class="eyebrow">${item.brand || ''}</p><h1>${item.name}</h1><p class="product-description">${item.description || ''}</p><p class="availability">${item.stock ? 'В наявності' : 'Немає в наявності'}</p><strong class="detail-price">${money(salePrice(item))}</strong><div class="detail-actions"><button class="button primary" data-add="${item.id}" ${item.stock ? '' : 'disabled'}>${item.stock ? 'Додати в кошик' : 'Немає в наявності'}</button><a class="button outline" href="catalog.html">До каталогу</a></div><dl class="specs"><div><dt>Виробник</dt><dd>${item.brand || '—'}</dd></div>${specs}</dl></div>`; bind(root); }
 function checkout() { const form = document.getElementById('checkoutForm'); if (!form) return; const items = cart.map(get).filter(Boolean), total = items.reduce((sum, item) => sum + item.price, 0), root = document.getElementById('checkoutSummary'); root.innerHTML = items.length ? items.map((item) => `<div><span>${item.name}</span><strong>${money(salePrice(item))}</strong></div>`).join('') + `<div class="checkout-total"><span>Разом</span><strong>${money(total)}</strong></div>` : '<p>Ваш кошик порожній. <a href="catalog.html">Перейти до каталогу</a></p>'; form.onsubmit = async (event) => { event.preventDefault(); if (items.some((item) => !item.stock)) return alert('У кошику є недоступний товар.'); const data = Object.fromEntries(new FormData(form)), button = form.querySelector('button'); button.disabled = true; try { const response = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer: { name: data.name, phone: data.phone, email: data.email }, delivery: { city: data.city, address: data.address, comment: data.comment }, items: cart.map((productId) => ({ productId, quantity: 1 })) }) }); if (!response.ok) throw new Error(); localStorage.removeItem('technoroom-cart'); cart.length = 0; renderCart(); document.getElementById('checkoutNotice').hidden = false; button.textContent = 'Замовлення прийнято'; } catch { button.disabled = false; alert('Не вдалося створити замовлення. Спробуйте ще раз.'); } }; }
-function mount() { renderCart(); home(); catalog(); product(); checkout(); refreshStorefrontRecommendations(); restoreScrollPosition(); const drawer = document.getElementById('cartDrawer'), overlay = document.getElementById('overlay'), close = () => { drawer?.classList.remove('open'); if (overlay) overlay.hidden = true; }; document.getElementById('cartButton')?.addEventListener('click', () => { drawer?.classList.add('open'); if (overlay) overlay.hidden = false; }); document.getElementById('closeCart')?.addEventListener('click', close); overlay?.addEventListener('click', close); document.getElementById('checkoutButton')?.addEventListener('click', () => location.href = 'checkout.html'); }
+function mount() { renderCart(); home(); catalog(); product(); checkout(); refreshStorefrontRecommendations(); restoreScrollPosition(); const drawer = document.getElementById('cartDrawer'), overlay = document.getElementById('overlay'), close = () => { drawer?.classList.remove('open'); if (overlay) overlay.hidden = true; }; document.getElementById('cartButton')?.addEventListener('click', () => { drawer?.classList.add('open'); if (overlay) overlay.hidden = false; }); document.getElementById('closeCart')?.addEventListener('click', close); overlay?.addEventListener('click', close); document.getElementById('checkoutButton')?.addEventListener('click', () => location.href = '/checkout'); }
 const storeProductFromRow = (rawItem) => {
   const item=applyCustomerProductPolicy(rawItem);
   const quantity=availableStockQuantity(item);
@@ -564,10 +564,29 @@ async function loadProducts() { let renderedFromCache = false, renderedFirstScre
   }
   catalogProductScope=catalogRequestScope(location.search,Boolean(document.getElementById('catalogGrid')));
   const catalogColumns = 'id,sku,name,description,price,category,brand,brand_id,parent_product_id,variant_label,specifications,availability_status,supplier_available_quantity,supplier_stock_uncertain,stock_quantity,in_stock,image_path,created_at';
-  const checkoutPage=Boolean(document.getElementById('checkoutForm'));
-  if(!document.getElementById('catalogGrid') && (checkoutPage || document.getElementById('productGrid'))){
+  const catalogGrid=document.getElementById('catalogGrid');
+  if(!catalogGrid && document.getElementById('checkoutForm')){
+    const [current]=await Promise.all([
+      loadCheckoutCart(supabase,{columns:catalogColumns,cart,recentIds:readRecentlyViewed()}),
+      loadActivePromotions()
+    ]);
+    products=current.rows.map(storeProductFromRow);
+    checkoutSuggestionsPending=true;
+    // The finally block mounts the form once. Only refresh the optional section
+    // when suggestions arrive, preserving form inputs and cart edits.
+    current.suggestions().then(rows=>{
+      products=[...rows.map(storeProductFromRow),...products];
+      checkoutSuggestionsPending=false;
+      refreshStorefrontRecommendations();
+    }).catch(error=>{
+      checkoutSuggestionsPending=false;
+      console.warn('Рекомендації:',error);
+    });
+    return;
+  }
+  if(!catalogGrid && document.getElementById('productGrid')){
     const [selection]=await Promise.all([
-      loadStorefrontSelection(supabase,{columns:catalogColumns,cart,recentIds:readRecentlyViewed(),checkout:checkoutPage}),
+      loadStorefrontSelection(supabase,{columns:catalogColumns,cart,recentIds:readRecentlyViewed(),checkout:false}),
       loadActivePromotions()
     ]);
     products=selection.map(storeProductFromRow);
@@ -860,7 +879,7 @@ renderCart = () => {
     if (!product) return `<div class="cart-item"><span role="alert">${issue}</span><button type="button" data-cart-remove="${index}">Видалити</button></div>`;
     const state=availability(product),src=imageUrl(product);return `
     <div class="cart-item cart-item-rich">
-      <a class="cart-thumb" href="/product?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
+      <a class="cart-thumb" href="/product?id=${product.id}">${src?`<img ${previewAttributes(src,'card',catalogCardEscape,product.image)} alt="${catalogCardEscape(product.name)}" decoding="async">`:'<span>Фото</span>'}</a>
       <div class="cart-item-main"><a href="/product?id=${product.id}" class="cart-item-name">${catalogCardEscape(product.name)}</a><span class="cart-item-stock">${state.label}</span><div class="cart-qty"><button type="button" data-cart-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><input type="number" min="1" max="99" value="${quantity}" data-cart-qty="${index}" aria-label="Кількість"><button type="button" data-cart-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="cart-item-side"><strong>${productMoney(product,quantity)}</strong><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><button type="button" class="cart-remove" data-cart-remove="${index}">Видалити</button></div>
     </div>`}).join(''):'<div class="cart-empty-state"><b>Кошик порожній</b><span>Додайте товари з каталогу</span><a href="catalog.html">Перейти до каталогу →</a></div>';
@@ -1073,7 +1092,7 @@ checkout = () => {
     root.innerHTML=items.length?items.map(({product,quantity,index,issue})=>{
       if(!product)return `<div class="checkout-item"><span role="alert">${issue}</span><button type="button" data-checkout-remove="${index}">Видалити</button></div>`;
       const src=imageUrl(product);return `<div class="checkout-item checkout-item-editable">
-      <a class="checkout-item-thumb" href="/product?id=${product.id}">${src?`<img src="${src}" alt="${catalogCardEscape(product.name)}">`:'<span>Фото</span>'}</a>
+      <a class="checkout-item-thumb" href="/product?id=${product.id}">${src?`<img ${previewAttributes(src,'card',catalogCardEscape,product.image)} alt="${catalogCardEscape(product.name)}" decoding="async">`:'<span>Фото</span>'}</a>
       <div class="checkout-item-info"><a href="/product?id=${product.id}">${catalogCardEscape(product.name)}</a><small>${productMoney(product)}${hasProductPrice(salePrice(product))?' / шт.':''}</small><div class="checkout-mini-qty"><button type="button" data-checkout-minus="${index}" aria-label="Зменшити" ${quantity<=1?'disabled':''}>−</button><b>${quantity}</b><button type="button" data-checkout-plus="${index}" aria-label="Збільшити">+</button></div>${issue?'<strong role="alert">'+issue+'</strong>':''}</div>
       <div class="checkout-item-price"><strong>${productMoney(product,quantity)}</strong><button type="button" data-checkout-remove="${index}" aria-label="Видалити">✕</button></div>
     </div>`}).join('')+`<div class="checkout-total"><span>Товари (${count})</span><strong>${totalLabel}</strong></div>${blocked?'':'<p class="checkout-delivery-cost" data-delivery-cost></p>'}`:'<div class="checkout-empty"><b>Кошик порожній</b><a href="catalog.html">Перейти до каталогу →</a></div>';
@@ -1435,6 +1454,7 @@ const recommendationEscape = value => String(value ?? '').replace(/[&<>\"]/g, ch
 const recentlyViewedKey = 'technoroom-recently-viewed';
 // null denotes a page without catalog filters. An empty selection must stay empty.
 let catalogRecommendationPool = null;
+let checkoutSuggestionsPending = false;
 const readRecentlyViewed = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(recentlyViewedKey) || '[]');
@@ -1499,7 +1519,7 @@ const renderStorefrontRecommendations = () => {
 };
 
 function refreshStorefrontRecommendations(){
-  if(!productsLoaded)return;
+  if(!productsLoaded||checkoutSuggestionsPending)return;
   rememberCurrentProduct();
   renderStorefrontRecommendations();
 }

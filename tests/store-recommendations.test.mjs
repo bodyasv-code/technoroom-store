@@ -35,7 +35,11 @@ const availabilityBlock=source.slice(source.indexOf('function productMoney('),so
 vm.createContext(context);vm.runInContext(availabilityBlock+block+';this.refresh=refreshStorefrontRecommendations;',context);
 context.refresh();assert.equal(root,null);assert.equal(storage.size,0);
 // Simulate a slow response after any old fixed timer would have expired.
-context.products=rows;context.productsLoaded=true;context.refresh();
+context.products=rows;context.productsLoaded=true;
+vm.runInContext('checkoutSuggestionsPending=true',context);
+context.refresh();assert.equal(root,null,'Do not briefly show the cart itself as suggestions');
+vm.runInContext('checkoutSuggestionsPending=false',context);
+context.refresh();
 assert.ok(root.innerHTML.includes('<h2>Рекомендуємо</h2>'));assert.ok(root.innerHTML.includes('Live product 21'));
 assert.ok(!root.innerHTML.includes('Live product 23'));assert.ok(!root.innerHTML.includes('Live product 25'));
 assert.equal(JSON.parse(storage.get('technoroom-recently-viewed'))[0],20);

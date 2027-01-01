@@ -48,6 +48,8 @@ test('built home and product pages ship first paint, local assets and independen
   const html=renderProductPage(product,{item,base:item,variants:[],categories:[],promotions:[],promotionLinks:new Map()},{storageOrigin:'https://example.test'});
   assert.match(html,/<title>[^<]*Test Product[^<]*<\/title><link rel="preload" as="image" fetchpriority="high" href="[^"]+\/products\/hero.jpg">/);
   assert.match(html,/data-server-rendered="true"/);
+  assert.match(html,/content-visibility:auto/);
+  assert.match(html,/class="product-specification-group"[^>]+style="--spec-rows:1"/);
   assert.match(html,/application\/ld\+json/);
 });
 

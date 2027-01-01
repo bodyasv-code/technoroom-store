@@ -63,6 +63,10 @@ export function mountProductPageLayout(root, {win = window, doc = document} = {}
     if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; measure(); });
   };
   const navigate = (target, {updateHistory = false, focus = false, instant = false} = {}) => {
+    // Resolve deferred heights before measuring any link below the table.
+    if (target.id === 'product-delivery' || target.id === 'product-warranty') {
+      body.classList.add('product-measure-specs');
+    }
     const absoluteTop = target.getBoundingClientRect().top + win.scrollY;
     if (absoluteTop > 180) {
       compact = true;

@@ -55,6 +55,17 @@ rootListeners.get('load')({target:{tagName:'IMG',getBoundingClientRect:()=>({top
 assert.equal(scrollCall,null,'User interaction stops automatic re-alignment');
 deepCleanup();
 
+for(const id of ['product-delivery','product-warranty']){
+  classes.delete('product-measure-specs');
+  section.id=id;
+  link.hash='#'+id;
+  win.location.hash=link.hash;
+  section.getBoundingClientRect=()=>({top:classes.has('product-measure-specs')?2400:1800});
+  const dispose=mountProductPageLayout({...root},{win,doc});
+  assert.equal(scrollCall.top,2260,'Resolve actual group sizes before jumping to '+id);
+  dispose();
+}
+
 const read=name=>readFile(new URL(name==='product.html'?'../server/product-template.html':name==='catalog.html'?'../server/catalog-template.html':'../public/'+name,import.meta.url),'utf8');
 const html=await read('product.html'),css=await read('product-page-layout.css'),app=await read('app.js');
 assert.ok(html.indexOf('product-page-layout.css')>html.indexOf('product-modern.css'));
@@ -63,6 +74,7 @@ assert.match(css,/product-content-grid \{ grid-template-columns: minmax\(0,1fr\)
 assert.match(css,/overflow-x: auto/);
 assert.match(css,/scroll-margin-top: var\(--product-section-offset/);
 assert.match(css,/min-height: 44px/);
+assert.match(css,/@media screen and \(max-width:900px\)[^{]*\{[^}]*content-visibility: auto;[^}]*contain-intrinsic-block-size: auto calc\([^}]*var\(--spec-rows/);
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
 assert.equal(css.split('{').length,css.split('}').length);
 assert.match(app,/productSectionNavigation\(hasDescription\)/);

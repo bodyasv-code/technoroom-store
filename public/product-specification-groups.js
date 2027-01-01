@@ -52,7 +52,7 @@ export function groupProductSpecifications(entries, {projector = false, printer 
 
 const escape = value => String(value ?? '').replace(/[&<>"']/gu,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 export function renderProductSpecificationGroups(groups, {projector=false}={}) {
-  return groups.map(group => '<section class="product-specification-group" aria-labelledby="product-spec-group-'+escape(group.id)+'">'
+  return groups.map(group => '<section class="product-specification-group" aria-labelledby="product-spec-group-'+escape(group.id)+'" style="--spec-rows:'+group.entries.length+'">'
     + '<h3 id="product-spec-group-'+escape(group.id)+'">'+escape(group.title)+'</h3><dl class="specs">'
     + group.entries.map(([key,value])=>{const help=projector?renderProjectorSpecificationHelp(key):'';return '<div><dt>'+escape(key)+'</dt><dd>'+escape(Array.isArray(value)?value.join(' · '):value)+'</dd>'+(help?'<dd class="projector-spec-help-row">'+help+'</dd>':'')+'</div>';}).join('')
     + '</dl></section>').join('');

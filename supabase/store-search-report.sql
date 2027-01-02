@@ -2,6 +2,7 @@
 begin;
 create schema if not exists store_reporting;
 revoke all on schema store_reporting from public,anon,authenticated;
+grant usage on schema store_reporting to authenticated,service_role;
 create table if not exists store_reporting.search_daily (
   day date not null,
   term text not null check (length(term) between 2 and 64),
@@ -13,13 +14,13 @@ create table if not exists store_reporting.search_daily (
 alter table store_reporting.search_daily enable row level security;
 revoke all on store_reporting.search_daily from public,anon,authenticated;
 
-create or replace function public.record_store_search(p_term text,p_outcome text)
+create or replace function store_reporting.record_store_search(p_term text,p_outcome text)
 returns void language plpgsql security definer set search_path='' as $$
 declare
   today date := (now() at time zone 'Europe/Kyiv')::date;
 begin
   if p_term is null or length(p_term) not between 2 and 64
-    or p_term ~ '[^a-zа-яіїєґ0-9 ./''’_-]' or regexp_replace(p_term,'[ ./_-]','','g') ~ '[0-9]{7}'
+    or p_term collate "C" ~ '[^a-zа-яіїєґ0-9 ./''’_-]' or regexp_replace(p_term,'[ ./_-]','','g') ~ '[0-9]{7}'
     or p_outcome is null or p_outcome not in ('match','empty','similar')
   then raise exception 'Invalid search' using errcode='22023'; end if;
   delete from store_reporting.search_daily where day < today-29;
@@ -28,10 +29,14 @@ begin
   on conflict(day,term) do update set searches=d.searches+1,
     no_results=d.no_results+excluded.no_results,similar_only=d.similar_only+excluded.similar_only;
 end $$;
-revoke all on function public.record_store_search(text,text) from public,anon,authenticated;
-grant execute on function public.record_store_search(text,text) to service_role;
+create or replace function public.record_store_search(p_term text,p_outcome text)
+returns void language sql security invoker set search_path='' as $$
+  select store_reporting.record_store_search(p_term,p_outcome)
+$$;
+revoke all on function public.record_store_search(text,text),store_reporting.record_store_search(text,text) from public,anon,authenticated;
+grant execute on function public.record_store_search(text,text),store_reporting.record_store_search(text,text) to service_role;
 
-create or replace function public.store_search_report(p_days integer)
+create or replace function store_reporting.store_search_report(p_days integer)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare
   today date := (now() at time zone 'Europe/Kyiv')::date;
@@ -53,7 +58,11 @@ begin
     ) from terms
   );
 end $$;
-revoke all on function public.store_search_report(integer) from public,anon,authenticated;
-grant execute on function public.store_search_report(integer) to authenticated;
+create or replace function public.store_search_report(p_days integer)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select store_reporting.store_search_report(p_days)
+$$;
+revoke all on function public.store_search_report(integer),store_reporting.store_search_report(integer) from public,anon,authenticated,service_role;
+grant execute on function public.store_search_report(integer),store_reporting.store_search_report(integer) to authenticated;
 notify pgrst,'reload schema';
 commit;

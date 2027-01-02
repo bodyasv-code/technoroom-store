@@ -97,6 +97,8 @@ test('SQL enforces owner-only reports and server-only writes, totals, date windo
     await assert.rejects(add('match'),{code:'42501'});
     await db.exec('set role authenticated');
     await assert.rejects(add('match'),{code:'42501'});
+    await assert.rejects(db.query("select store_reporting.record_store_search('test','empty')"),{code:'42501'});
+    assert.equal((await db.query("select count(*) as n from pg_proc where pronamespace='public'::regnamespace and prosecdef and proname in ('record_store_search','store_search_report')")).rows[0].n,0);
     await assert.rejects(report(7),{code:'42501'});
     await db.exec("reset role;update public.profiles set role='owner';set role authenticated");
     await assert.rejects(db.query('select * from store_reporting.search_daily'),{code:'42501'});

@@ -25,6 +25,11 @@ const loader=source.slice(source.indexOf('let adminLoadPromise=null;'),source.in
 const nodes=new Map();
 const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{hidden:false,disabled:false,textContent:'',innerHTML:'',setAttribute(){},querySelector(part){return node(selector+' '+part);}});return nodes.get(selector);};
 const context={state:{catalogReady:false,catalogLoading:true,catalogError:false,ordersReady:false,products:[{id:'existing'}]},$:node,esc:value=>value,adminCatalogMessage,adminRead,loadAdminDataGroups,document:{dispatchEvent(){}},Event:class{},appNotice:node('notice'),notice(){},renders:0,renderAll(){context.renders++;},allProducts:async()=>{throw new Error('offline');},loadArticles:async()=>[],supabase:{from(){const q={select(){return q;},order(){return q;},then(resolve,reject){return Promise.resolve({data:[]}).then(resolve,reject);}};return q;}}};
+const searchStates=[];
+context.setSearchOwner={catalogChanged(){
+  const {catalogLoading,catalogError,catalogReady}=context.state;
+  searchStates.push(catalogLoading?'loading':catalogError?'failed':catalogReady?'ready':'unexpected');
+}};
 vm.createContext(context);vm.runInContext(loader,context);
 await vm.runInContext('loadData()',context);
 assert.equal(context.state.catalogReady,false);assert.equal(context.state.catalogError,true);
@@ -36,6 +41,7 @@ node('#adminCatalogStatus button').onclick();
 await vm.runInContext('adminLoadPromise',context);
 assert.equal(context.state.catalogReady,true);assert.equal(context.state.catalogError,false);
 assert.equal(context.state.products[0].id,42);assert.equal(node('#adminCatalogStatus').hidden,true);
+assert.deepEqual(searchStates,['loading','failed','loading','ready']);
 assert.ok(context.renders>0);
 assert.match(source,/renderCatalogLoading\(\);if\(!state.catalogReady\)return;/);
 assert.match(source,/renderOrderActions\(state.orders,\{ready:state.ordersReady\}\)/);

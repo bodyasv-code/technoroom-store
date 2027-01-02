@@ -5,7 +5,7 @@ import {parseProductSpecificationText} from './admin-specification-text.js?v=202
 import {mountProductGallery} from './admin-product-gallery.js?v=20261116-compact';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import {mountAdminNavigation} from './admin-navigation.js?v=20261020-users';
-import {mountSearchReport} from './admin-search-report.js';
+import {mountSearchReport} from './admin-search-report.js?v=20270102-check';
 import {mountAdminSidebar} from './admin-sidebar.js?v=20261023-sidebar';
 import {mountAdminUsers} from './admin-users.js?v=20261020-chief';
 import {isAdminPasswordSetup,openAdminDashboard,saveAdminPassword} from './admin-password-setup.js?v=20261020-recovery';
@@ -55,7 +55,14 @@ import {mountBulkProductContent} from './bulk-product-content-admin.js?v=2026111
 import {mountProductContentPreview} from './product-content-preview-admin.js?v=20261116-reviewed-fields';
 import {printerDeviceKind,verifiedCanonPrintMode,inferredPrintColour,installationAccessory,printPaperPlan} from './printer-import-context.js?v=20261017-photo-paper';
 const supabase=createClient(window.TECHNOROOM_SUPABASE.url,window.TECHNOROOM_SUPABASE.publishableKey);
-const setSearchOwner=mountSearchReport(document.getElementById('searchReport'),supabase);
+const setSearchOwner=mountSearchReport(document.getElementById('searchReport'),supabase,{
+  state:()=>state,
+  inventory:product=>inventory(product),
+  edit:id=>{
+    const product=state.catalogReady&&state.products.find(row=>row.id===id);
+    if(product)productDialog(product);
+  },
+});
 const state={catalogReady:false,catalogLoading:true,catalogError:false,ordersReady:false,products:[],orders:[],categories:[],brands:[],promotions:[],banners:[],articles:[],page:1,brandPage:1,selectedProducts:new Set(),categoryTreeOpen:new Set()};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const orderSupplyFilter=document.createElement('select');orderSupplyFilter.id='orderSupplyFilter';orderSupplyFilter.setAttribute('aria-label','Строк постачання');orderSupplyFilter.innerHTML='<option value="all">Усі строки постачання</option><option value="overdue">Прострочене постачання</option>';$('#orderEmailFilter').after(orderSupplyFilter);
@@ -100,6 +107,7 @@ function renderCatalogLoading(){
 function loadData(){
  if(adminLoadPromise)return adminLoadPromise;
  state.catalogReady=false;state.catalogLoading=true;state.catalogError=false;renderCatalogLoading();
+ setSearchOwner.catalogChanged();
  const secondaryKeys=['orders','promotions','banners','articles'];
  adminLoadPromise=loadAdminDataGroups({
    catalog:()=>Promise.all([allProducts(),adminRead(supabase.from('categories').select('*').order('sort_order').order('name')),adminRead(supabase.from('brands').select('*').order('name'))]),
@@ -111,9 +119,10 @@ function loadData(){
    ]),
    onCatalog:([products,categories,brands])=>{
      Object.assign(state,{products,categories,brands,catalogReady:true,catalogLoading:false,catalogError:false});
+     setSearchOwner.catalogChanged();
      renderCatalogLoading();renderAll();document.dispatchEvent(new Event('technoroom:admin-catalog-loaded'));
    },
-   onCatalogError:error=>{state.catalogLoading=false;state.catalogError=true;renderCatalogLoading();$('#adminCatalogStatus button').disabled=true;notice('Помилка завантаження каталогу: '+error.message,true);},
+   onCatalogError:error=>{state.catalogLoading=false;state.catalogError=true;setSearchOwner.catalogChanged();renderCatalogLoading();$('#adminCatalogStatus button').disabled=true;notice('Помилка завантаження каталогу: '+error.message,true);},
    onSecondary:results=>{
      const failed=[];results.forEach((result,index)=>{const key=secondaryKeys[index];if(result.status==='fulfilled'){state[key]=result.value;if(key==='orders')state.ordersReady=true;}else failed.push(key);});
      if(state.catalogReady)renderAll();

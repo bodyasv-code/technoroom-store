@@ -1,7 +1,39 @@
-export function mountSearchReport(host,db){
+export function mountSearchReport(host,db,catalog){
   const period=host.querySelector('select'),refresh=host.querySelector('button');
   const status=host.querySelector('[role=status]'),lists=host.querySelector('[data-search-lists]');
   let owner=null,sequence=0;
+  const form=host.querySelector('[data-search-check]');
+  const input=form.querySelector('input'),result=host.querySelector('[data-check-result]');
+  let checked='',revision=0;
+  function clearCheck(){
+    revision++;
+    checked='';
+    result.hidden=true;
+    result.replaceChildren();
+    form.querySelector('[data-clear]').hidden=true;
+  }
+  async function check(term){
+    if(!owner||location.hash!=='#reports')return;
+    const current=++revision;
+    checked=input.value=term.trim();
+    result.hidden=false;
+    form.querySelector('[data-clear]').hidden=false;
+    const {catalogReady,catalogError,products}=catalog.state();
+    if(!catalogReady){
+      result.textContent=catalogError?'Не вдалося завантажити каталог. Повторіть завантаження у розділі «Товари».':'Завантажуємо каталог…';
+      return;
+    }
+    result.textContent='Перевіряємо товари…';
+    try{
+      const {renderSearchCheck}=await import('./admin-search-check.js');
+      if(current===revision)renderSearchCheck(result,products,checked,catalog);
+    }catch{
+      if(current===revision)result.textContent='Не вдалося перевірити запит. Спробуйте ще раз.';
+    }
+  }
+  form.onsubmit=event=>{event.preventDefault();check(input.value);};
+  form.onreset=clearCheck;
+  input.oninput=clearCheck;
   const element=(tag,text,style)=>{
     const node=document.createElement(tag);
     node.textContent=text;
@@ -18,7 +50,15 @@ export function mountSearchReport(host,db){
       link.href='/catalog?search='+encodeURIComponent(term);
       link.target='_blank';
       link.rel='noopener noreferrer';
-      item.append(link,element('b',count));
+      const inspect=element('button','Перевірити');
+      inspect.type='button';
+      inspect.setAttribute('aria-label','Перевірити «'+term+'» в адмінці');
+      inspect.onclick=()=>{
+        check(term);
+        input.focus({preventScroll:true});
+        form.scrollIntoView({block:'center'});
+      };
+      item.append(link,element('b',count),inspect);
       list.append(item);
     }
     article.append(list);
@@ -28,7 +68,7 @@ export function mountSearchReport(host,db){
     const current=++sequence;
     lists.replaceChildren();
     status.textContent='';
-    if(!owner||location.hash!=='#reports')return;
+    if(!owner||location.hash!=='#reports'){form.reset();return;}
     refresh.disabled=true;
     status.textContent='Завантажуємо статистику пошуку…';
     try{
@@ -53,5 +93,6 @@ export function mountSearchReport(host,db){
     load();
   }
   setOwner.checkSession=id=>{if(owner&&owner!==id)setOwner(null);};
+  setOwner.catalogChanged=()=>{if(checked)check(checked);};
   return setOwner;
 }

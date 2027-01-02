@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { collectSearch } from '../server/search-statistics.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -11,6 +12,8 @@ export default async function handler(request, response) {
     response.setHeader('Allow', 'POST');
     return response.status(405).json({ error: 'Method not allowed' });
   }
+
+  if(request.query?.kind==='search')return collectSearch(request,response,supabase);
 
   const { productId, customer } = request.body ?? {};
   const id = Number(productId);

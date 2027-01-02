@@ -1,10 +1,10 @@
 import {COMMERCE_EVENT,ANALYTICS_READY,normalizeCommerce} from './store-commerce-events.js?v=20261021-commerce';
 import {LEAD_EVENT,normalizeLead} from './store-lead-events.js?v=20261127-leads';
 import {attributionParameters} from './analytics-attribution.js?v=20261028-attribution';
+import {CONSENT_KEY,analyticsChoice} from './analytics-choice.js';
 // GA4 basic consent: no Google script or request before explicit analytics opt-in.
 export const MEASUREMENT_ID='G-L3NG1R28PY';
-export const CONSENT_KEY='technoroom-analytics-consent-v3';
-const CONSENT_AGE=180*24*60*60*1000;
+export {CONSENT_KEY};
 const PAGES={'/':'TECHNOROOM','/index':'TECHNOROOM','/catalog':'Каталог — TECHNOROOM','/product':'Товар — TECHNOROOM','/articles':'Статті — TECHNOROOM','/article':'Стаття — TECHNOROOM','/checkout':'Оформлення — TECHNOROOM','/contacts':'Контакти — TECHNOROOM','/delivery':'Доставка та оплата — TECHNOROOM','/returns':'Обмін і повернення — TECHNOROOM'};
 const hostAllowed=hostname=>['technoroom.com.ua','www.technoroom.com.ua'].includes(hostname);
 
@@ -40,15 +40,7 @@ export function createAnalyticsController(win,doc,onChange=()=>{}) {
   let checkoutTracked=false;
   const transactions=new Set();
   const inquiries=new Set();
-  const stored=()=>{
-    try{
-      const current=win.localStorage.getItem(CONSENT_KEY);
-      const data=JSON.parse(current || win.localStorage.getItem('technoroom-analytics-consent-v2'));
-      if(!data||!['granted','denied'].includes(data.choice)||!Number.isFinite(data.at)||data.at>Date.now()||Date.now()-data.at>=CONSENT_AGE)return null;
-      // Honor an earlier refusal, but ask again before expanding an earlier grant.
-      return current ? data.choice : data.choice==='denied' ? 'denied' : null;
-    }catch{return null;}
-  };
+  const stored=()=>analyticsChoice(win);
   const clearCookies=()=>{
     // Only our analytics cookies; never touch carts, authentication or other storage.
     for(const name of ['_ga','_ga_'+MEASUREMENT_ID.slice(2).replace(/-/g,'')]){
@@ -141,7 +133,7 @@ export function mountStoreAnalytics(win=window,doc=document) {
   if(!analyticsPage(win.location.href,doc.referrer)||doc.getElementById('storeAnalyticsConsent'))return;
   const banner=doc.createElement('section');banner.id='storeAnalyticsConsent';banner.className='analytics-consent';
   banner.setAttribute('aria-label','Налаштування cookies');
-  banner.innerHTML='<div class="analytics-consent-copy"><strong>Використання cookies</strong><p>За вашою згодою використовуємо cookies Google Analytics для статистики відвідувань. Ви можете відхилити аналітику — покупки працюватимуть як завжди.</p><details><summary>Докладніше</summary><p>Після вашої згоди Google отримує дані про переглянуті сторінки, додавання товарів у кошик, створені замовлення, успішні запити ціни й наявності, джерело переходу (зокрема дозволені рекламні мітки), браузер і пристрій та використовує аналітичні cookies. Поля форм, ім’я, телефон, email, коментарі й текст пошуку не передаємо. Рекламну персоналізацію не вмикаємо. Вибір зберігаємо на цьому пристрої до 180 днів; його можна змінити через «Налаштування cookies» внизу сторінки. <a href="https://policies.google.com/privacy?hl=uk" target="_blank" rel="noopener noreferrer">Конфіденційність Google</a>.</p></details></div><div class="analytics-consent-actions"><button type="button" data-analytics-choice="denied">Відхилити</button><button type="button" data-analytics-choice="granted">Дозволити аналітику</button></div>';
+  banner.innerHTML='<div class="analytics-consent-copy"><strong>Використання cookies</strong><p>За вашою згодою використовуємо cookies Google Analytics для статистики відвідувань і рахуємо запити в пошуку магазину. Ви можете відхилити аналітику — покупки працюватимуть як завжди.</p><details><summary>Докладніше</summary><p>Після вашої згоди Google отримує дані про переглянуті сторінки, додавання товарів у кошик, створені замовлення, успішні запити ціни й наявності, джерело переходу (зокрема дозволені рекламні мітки), браузер і пристрій та використовує аналітичні cookies. Поля форм, ім’я, телефон, email, коментарі й текст пошуку не передаємо Google. Магазин окремо підраховує пошукові фрази та результати за днями без прив’язки до покупця. Звіт охоплює до 30 днів. Рекламну персоналізацію не вмикаємо. Вибір зберігаємо на цьому пристрої до 180 днів. Його можна змінити через «Налаштування cookies» внизу сторінки. <a href="https://policies.google.com/privacy?hl=uk" target="_blank" rel="noopener noreferrer">Конфіденційність Google</a>.</p></details></div><div class="analytics-consent-actions"><button type="button" data-analytics-choice="denied">Відхилити</button><button type="button" data-analytics-choice="granted">Дозволити аналітику</button></div>';
   const footer=doc.createElement('div');footer.className='analytics-settings';
   const settings=doc.createElement('button');settings.type='button';settings.textContent='Налаштування cookies';
   settings.setAttribute('aria-controls',banner.id);settings.setAttribute('aria-expanded','false');footer.append(settings);

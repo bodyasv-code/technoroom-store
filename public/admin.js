@@ -5,6 +5,7 @@ import {parseProductSpecificationText} from './admin-specification-text.js?v=202
 import {mountProductGallery} from './admin-product-gallery.js?v=20261116-compact';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import {mountAdminNavigation} from './admin-navigation.js?v=20261020-users';
+import {mountSearchReport} from './admin-search-report.js';
 import {mountAdminSidebar} from './admin-sidebar.js?v=20261023-sidebar';
 import {mountAdminUsers} from './admin-users.js?v=20261020-chief';
 import {isAdminPasswordSetup,openAdminDashboard,saveAdminPassword} from './admin-password-setup.js?v=20261020-recovery';
@@ -54,6 +55,7 @@ import {mountBulkProductContent} from './bulk-product-content-admin.js?v=2026111
 import {mountProductContentPreview} from './product-content-preview-admin.js?v=20261116-reviewed-fields';
 import {printerDeviceKind,verifiedCanonPrintMode,inferredPrintColour,installationAccessory,printPaperPlan} from './printer-import-context.js?v=20261017-photo-paper';
 const supabase=createClient(window.TECHNOROOM_SUPABASE.url,window.TECHNOROOM_SUPABASE.publishableKey);
+const setSearchOwner=mountSearchReport(document.getElementById('searchReport'),supabase);
 const state={catalogReady:false,catalogLoading:true,catalogError:false,ordersReady:false,products:[],orders:[],categories:[],brands:[],promotions:[],banners:[],articles:[],page:1,brandPage:1,selectedProducts:new Set(),categoryTreeOpen:new Set()};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const orderSupplyFilter=document.createElement('select');orderSupplyFilter.id='orderSupplyFilter';orderSupplyFilter.setAttribute('aria-label','Строк постачання');orderSupplyFilter.innerHTML='<option value="all">Усі строки постачання</option><option value="overdue">Прострочене постачання</option>';$('#orderEmailFilter').after(orderSupplyFilter);
@@ -335,7 +337,7 @@ async function saveProductWithProjectorFields(event){
   }
   return originalSaveProduct(event);
 }
-async function dashboard(){return openAdminDashboard(supabase,{isPasswordSetup:()=>passwordSetupMode,show:view,onProfile:profile=>{$('#adminName').textContent=profile.full_name||'Адміністраторе';},onReady:loadData,onDenied:()=>notice('Доступ відсутній.',true)});}
+async function dashboard(){return openAdminDashboard(supabase,{isPasswordSetup:()=>passwordSetupMode,show:view,onProfile:(profile,user)=>{setSearchOwner(profile.role==='owner'?user.id:null);$('#adminName').textContent=profile.full_name||'Адміністраторе';},onReady:loadData,onDenied:()=>notice('Доступ відсутній.',true)});}
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const r=Object.fromEntries(new FormData(e.currentTarget));const {error}=await supabase.auth.signInWithPassword({email:r.email,password:r.password});if(error){notice('Невірна email-адреса або пароль',true);return}dashboard()};
 $('#requestPasswordReset').onclick=async()=>{const email=$('#loginForm').elements.email.value.trim();if(!email){notice('Введіть email, на який надіслати посилання для відновлення.',true);return}const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/admin'});if(error){notice('Не вдалося надіслати посилання: '+error.message,true);return}notice('Перевірте пошту: надіслано посилання для створення нового пароля.')};
 $('#recoveryForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,r=Object.fromEntries(new FormData(form)),button=form.querySelector('button'),message=$('#recoveryNotice');button.disabled=true;message.hidden=true;try{await saveAdminPassword(supabase,r.password,r.confirmPassword);passwordSetupMode=false;form.reset();history.replaceState(null,'',location.pathname);view('login');notice('Пароль збережено. Увійдіть за своєю email-адресою та новим паролем.');}catch(error){message.textContent=error.message;message.hidden=false;}finally{button.disabled=false;}};
@@ -453,7 +455,7 @@ $('#normalizeBrands').onclick=async()=>{
 };
 const runBrandConsolidation=$('#normalizeBrands').onclick;
 $('#normalizeBrands').onclick=async event=>{const button=$('#normalizeBrands');if(button.disabled)return;button.disabled=true;try{await runBrandConsolidation(event);}finally{button.disabled=false;}};
-supabase.auth.onAuthStateChange((ev,session)=>{if(ev==='PASSWORD_RECOVERY')passwordSetupMode=true;if(passwordSetupMode&&session)view('recovery');});
+supabase.auth.onAuthStateChange((ev,session)=>{if(ev==='PASSWORD_RECOVERY')passwordSetupMode=true;if(passwordSetupMode&&session)view('recovery');setSearchOwner.checkSession(passwordSetupMode?null:session?.user?.id);});
 supabase.auth.getSession().then(({data:{session}})=>session?(passwordSetupMode?view('recovery'):dashboard()):view('login'));
 
 // Універсальний імпорт XML: читає поширені структури постачальників і не перезаписує ручні дані.

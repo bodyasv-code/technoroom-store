@@ -1,5 +1,6 @@
 import {formatProductPrice} from './store-pricing.js?v=20261127-price-request';
 import {previewAttributes} from './storefront-images.js?v=20261230-mfp';
+import {rememberSearch,selectedSuggestion} from './search-statistics.js';
 
 export const normalizeSearch = (value = '') => String(value ?? '').normalize('NFKC')
   .toLocaleLowerCase('uk-UA').replace(/є/g, 'е')
@@ -213,6 +214,7 @@ export function attachStoreSearch(input, button, options) {
   const run = () => {
     const url = new URL('/catalog', location.href);
     const query = input.value.trim(); if (query) url.searchParams.set('search', query);
+    rememberSearch(query);
     location.href = url.href;
   };
   const render = async () => {
@@ -268,6 +270,9 @@ export function attachStoreSearch(input, button, options) {
       }).join('') : '<div class="store-search-empty"><b>Не знайшли «' + escape(query) + '»</b><p>Спробуйте коротшу назву, модель або артикул з упаковки. Наприклад: Epson, MF664Cdw чи 6928C008.</p></div>')
       + '<button class="store-search-all" type="button">' + (all.length ? 'Усі результати пошуку →' : 'Відкрити пошук у каталозі →') + '</button>';
     panel.querySelector('button').addEventListener('click', run);
+    for(const link of panel.querySelectorAll('.store-search-item')){
+      link.addEventListener('click',()=>selectedSuggestion(query,approximate));
+    }
     panel.hidden = false; input.setAttribute('aria-expanded', 'true'); state.active = -1;
     status.textContent = all.length ? (approximate?'Можливі збіги, перевірте модель. ':'Знайдено товарів: ') + all.length + '. Стрілка вниз — вибрати підказку.' : 'Товарів не знайдено. Спробуйте модель або артикул.';
   };
@@ -295,7 +300,7 @@ export function attachStoreSearch(input, button, options) {
     if (event.key === 'Enter') {
       clearTimeout(debounce);
       event.preventDefault();
-      if (!panel.hidden && state.active >= 0 && links[state.active]) location.href = links[state.active].href;
+      if (!panel.hidden && state.active >= 0 && links[state.active]) links[state.active].click();
       else run();
     }
   });

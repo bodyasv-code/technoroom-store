@@ -28,7 +28,8 @@ import {catalogResultState, catalogCountLabel} from './catalog-loading-state.js?
 import {catalogRequestScope, catalogCacheKey, mergeCatalogRows, applyCatalogScope, cartProductIds} from './catalog-scope.js?v=20261013-cart-ids';
 import {matchingPromotion,discountedPrice,hasProductPrice,formatProductPrice} from './store-pricing.js?v=20261127-price-request';
 import {formatCheckoutPhone, validCheckoutPhone} from './checkout-phone.js?v=20261013-checkout-usability';
-import {attachStoreSearch, rankStoreProducts, storeSearchFilter} from './store-search.js?v=20261231-models';
+import {attachStoreSearch, rankStoreProducts, storeSearchFilter} from './store-search.js?v=20270101-report';
+import {takeSearchSubmission} from './search-statistics.js';
 import {restoreCart, quantityIssue, cartRowsForDisplay, changeQuantity} from './cart-quantity.js';
 import {resolveProjectorSpecifications, isProjectorProduct, normalizeProjectorLightSource, projectorResolutionLabel, projectorResolutionFilterValue, compareProjectorResolutions} from './projector-specs.js?v=20261228';
 import {normalizeSpecificationEntries, normalizeSpecifications} from './specification-normalization.js?v=20261228';
@@ -62,6 +63,8 @@ let productsLoaded = false;
 let productLoadFailed = false;
 let productsHydrating = false;
 let catalogLoadFailed = false;
+const finishSearch=document.getElementById('catalogGrid')
+  ? takeSearchSubmission(new URLSearchParams(location.search).get('search')) : undefined;
 let catalogProductScope = 'all';
 const isProductPage = Boolean(document.getElementById('productView'));
 let activePromotions=[]; let promotionProductIds=new Map();
@@ -2246,6 +2249,10 @@ catalog = function () {
         && matchesLuminousFlux(product);
     });
     const ranking=searchQuery ? rankStoreProducts(shown,searchQuery,{allowSimilar:!productsHydrating&&!catalogLoadFailed}) : null;
+    if(finishSearch&&productsLoaded&&!productsHydrating&&!catalogLoadFailed){
+      // Filters changed during loading should not produce a false catalog miss.
+      finishSearch(search.value,!branch&&shown.length===categoryProducts.length?ranking:null);
+    }
     if(ranking) shown=[...ranking.scores.keys()];
     // Товари, які можна купити зараз, завжди мають бути над недоступними.
     // Вибране сортування працює вже всередині кожної групи наявності.
